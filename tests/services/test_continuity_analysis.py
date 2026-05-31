@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.core.config import settings
 from app.db.models.continuity_rule import AnalysisReport, ContinuityRule
 from app.db.models.document_version import DocumentVersion
 from app.services.continuity_analysis_service import (
@@ -288,7 +289,7 @@ async def test_run_analysis_full_mode_marks_report_complete(
     await svc.run_analysis(report.id, uuid.uuid4(), version.id, 15, "FULL", db)
 
     assert report.status == "COMPLETE"
-    assert report.llm_model == "gemini-2.0-flash"
+    assert report.llm_model == settings.GEMINI_LLM_MODEL
     assert report.prompt_tokens == 120
     assert report.completion_tokens == 40
     assert report.report_payload is not None

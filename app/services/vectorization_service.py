@@ -4,6 +4,7 @@ from typing import Optional
 
 import chromadb
 import google.generativeai as genai
+import httpx
 import tiktoken
 
 from app.core.config import settings
@@ -146,21 +147,37 @@ class VectorizationService:
 
         return chunks
 
+    _EMBED_MODEL = "gemini-embedding-001"
+    _EMBED_URL = (
+        f"https://generativelanguage.googleapis.com"
+        f"/v1/models/{_EMBED_MODEL}:embedContent"
+    )
+
     def _embed_texts(self, texts: list[str]) -> list[list[float]]:
         embeddings: list[list[float]] = []
         for text in texts:
-            result = genai.embed_content(
-                model="models/text-embedding-004",
-                content=text,
-                task_type="retrieval_document",
+            resp = httpx.post(
+                self._EMBED_URL,
+                params={"key": settings.GOOGLE_API_KEY},
+                json={
+                    "model": f"models/{self._EMBED_MODEL}",
+                    "content": {"parts": [{"text": text}]},
+                    "taskType": "RETRIEVAL_DOCUMENT",
+                },
             )
-            embeddings.append(result["embedding"])
+            resp.raise_for_status()
+            embeddings.append(resp.json()["embedding"]["values"])
         return embeddings
 
     def _embed_query(self, query_text: str) -> list[float]:
-        result = genai.embed_content(
-            model="models/text-embedding-004",
-            content=query_text,
-            task_type="retrieval_query",
+        resp = httpx.post(
+            self._EMBED_URL,
+            params={"key": settings.GOOGLE_API_KEY},
+            json={
+                "model": f"models/{self._EMBED_MODEL}",
+                "content": {"parts": [{"text": query_text}]},
+                "taskType": "RETRIEVAL_QUERY",
+            },
         )
-        return result["embedding"]
+        resp.raise_for_status()
+        return resp.json()["embedding"]["values"]

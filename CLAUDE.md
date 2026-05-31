@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-05-31 — Session 7
+**Last Updated:** 2026-05-31 — Session 8
 **MDD Version:** v1.1.0
 
 ## Project
@@ -13,7 +13,7 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - Pydantic v2 syntax only (`model_config`, not `class Config`).
 - Never hardcode API keys. Always read from `settings` (app/core/config.py).
 - LLM provider is Gemini (google-generativeai). No anthropic or openai imports.
-- Embedding dimensions are 768 (text-embedding-004). Do not set a different dim in ChromaDB.
+- Embedding model is gemini-embedding-001 (3072-dim). text-embedding-004 is retired. Do not set an explicit dim in ChromaDB — let it auto-detect from the first upsert.
 - All API endpoints are versioned under /api/v1/.
 - New migrations via `alembic revision --autogenerate` — never edit DB schema by hand.
 
@@ -52,8 +52,8 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] Full upload → vectorize → analyze flow working end-to-end (status COMPLETE, 2026-05-31)
 
 ## Active Task
-Currently working on: **Continuity-rules management layer DONE (MDD 4.4 CRUD + vector hook + tenant
-isolation, 23 tests green). Corpus can now be populated for non-empty analysis runs.
+Currently working on: **All 117 tests green (100%). Stale model-string assertion fixed in
+test_run_analysis_full_mode_marks_report_complete — now reads settings.GEMINI_LLM_MODEL dynamically.
 Next: Initial Alembic migration generated/applied; close app/main.py checklist gap.**
 
 ## Decisions Log
@@ -65,8 +65,14 @@ Next: Initial Alembic migration generated/applied; close app/main.py checklist g
   (config.py + continuity_analysis_service.py + compose passthrough). MDD default
   gemini-2.0-flash reports `429 limit: 0` (no free-tier generate_content quota) on
   the current key; gemini-1.5-flash is retired (404). Verified working: gemini-2.5-flash-lite.
-  Set in .env as GEMINI_LLM_MODEL=gemini-2.5-flash-lite. Embeddings (text-embedding-004)
-  unaffected — they have free quota and ingestion succeeds independently.
+  Set in .env as GEMINI_LLM_MODEL=gemini-2.5-flash-lite.
+- 2026-05-31 (S8): text-embedding-004 retired by Google — no longer present on either
+  v1 or v1beta endpoints. Switched to gemini-embedding-001 (3072-dim) via v1 REST calls
+  using httpx (replacing genai.embed_content which was locked to v1beta).
+  docker-compose.yml chromadb image pinned from :latest (1.4.4) to :0.5.3 to match the
+  chromadb==0.5.3 Python client — :latest caused ValueError on HttpClient init.
+  ChromaDB volume reset on image change; new collections auto-detect 3072-dim from first upsert.
+  run_smoke_test.py hardened with _ok() helper so non-JSON 5xx responses don't crash the script.
 
 - 2026-05-31 (S7): Continuity-rules router lives in its own file
   (app/api/v1/endpoints/rules.py, prefix /projects/{project_id}/rules), not inside projects.py.
@@ -78,11 +84,6 @@ Next: Initial Alembic migration generated/applied; close app/main.py checklist g
   (model_dump(exclude_unset)) and always re-indexes.
 
 ## Known Issues
-- PRE-EXISTING (not from S7 rules work): tests/services/test_continuity_analysis.py
-  ::test_run_analysis_full_mode_marks_report_complete asserts llm_model == "gemini-2.0-flash",
-  but .env sets GEMINI_LLM_MODEL=gemini-2.5-flash-lite which config.py loads, so run_analysis
-  records the override. Fix = update the test to read settings.GEMINI_LLM_MODEL (or unset the env
-  for that test). 116 pass / 1 fail; the failure is this config/test mismatch only.
 - Test DB must be created before first run:
   `docker compose exec postgres psql -U accp -d accp_db -c "CREATE DATABASE accp_test;"`
 - Smoke test timing: it waits only 3s for ingestion. Right after `docker compose up`
