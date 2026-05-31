@@ -70,9 +70,28 @@ def create_test_schema():
             await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()
 
-    asyncio.run(_setup())
+    _db_available = True
+    try:
+        asyncio.run(_setup())
+    except Exception as exc:
+        # Postgres unreachable (e.g. Docker not running).
+        # Service-layer tests that mock the DB will still pass.
+        # API endpoint tests will fail at their own DB operations with clear errors.
+        import warnings
+        warnings.warn(
+            f"Test DB unavailable — schema setup skipped ({exc.__class__.__name__}). "
+            "Start Docker to run API endpoint tests.",
+            stacklevel=1,
+        )
+        _db_available = False
+
     yield
-    asyncio.run(_teardown())
+
+    if _db_available:
+        try:
+            asyncio.run(_teardown())
+        except Exception:
+            pass
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -33,18 +33,19 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] app/services/text_extraction_service.py — extract() + _extract_pdf/docx/normalize implemented
 - [x] app/services/vectorization_service.py — Gemini embeddings + ChromaDB upsert/query implemented
 - [x] app/services/document_ingestion_service.py — ingest_document() implemented; Celery enqueue wired
-- [ ] app/services/continuity_analysis_service.py — Gemini LLM
+- [x] app/services/continuity_analysis_service.py — Gemini LLM
 - [x] app/tasks/celery_app.py — process_document_version task implemented (asyncio.run + full MDD pipeline)
 - [x] tests/conftest.py — fixed: sync schema fixture (asyncio.run), NullPool, fresh session per request
 - [x] tests/api/v1/test_auth.py — register + token (happy/sad paths, JWT claim validation)
 - [x] tests/api/v1/test_projects.py — creation, owner assignment, multi-user isolation
 - [x] tests/api/v1/test_documents.py — 401, 202 PENDING, 404, 415, 422, 409 duplicate
 - [x] pytest.ini — asyncio_mode=auto, testpaths=tests
+- [x] tests/services/test_continuity_analysis.py — 23 tests, all green (no Docker required)
 - [ ] Smoke test passing (Section 7.11)
 - [ ] Full upload → vectorize → analyze flow working end-to-end
 
 ## Active Task
-Currently working on: **continuity_analysis_service.py (MDD Section 5.4) — Gemini LLM integration**
+Currently working on: **app/api/v1/endpoints/analysis.py — POST /analyze + GET /analyze/{report_id}**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
