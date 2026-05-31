@@ -42,18 +42,27 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] pytest.ini — asyncio_mode=auto, testpaths=tests
 - [x] tests/services/test_continuity_analysis.py — 23 tests, all green (no Docker required)
 - [x] tests/api/v1/test_analysis.py — 10 tests: 401 guards, 202 trigger, 404 ownership, BG dispatch, schema validation
-- [ ] Smoke test passing (Section 7.11)
-- [ ] Full upload → vectorize → analyze flow working end-to-end
+- [x] Smoke test passing (Section 7.11)
+- [x] Full upload → vectorize → analyze flow working end-to-end (status COMPLETE, 2026-05-31)
 
 ## Active Task
-Currently working on: **Smoke test (Section 7.11) + end-to-end flow verification**
+Currently working on: **MVP complete end-to-end. Next: Initial Alembic migration + app/main.py checklist gaps; continuity_rules CRUD endpoints (MDD 4.4) to populate corpus for non-empty analysis.**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
   LLM: gemini-2.0-flash. Embeddings: text-embedding-004 (768-dim).
   Single GOOGLE_API_KEY covers both. _invoke_llm() uses system_instruction param.
   _embed_texts() loops per-text (Gemini has no batch embedding endpoint).
+- 2026-05-31: LLM model made configurable via settings.GEMINI_LLM_MODEL
+  (config.py + continuity_analysis_service.py + compose passthrough). MDD default
+  gemini-2.0-flash reports `429 limit: 0` (no free-tier generate_content quota) on
+  the current key; gemini-1.5-flash is retired (404). Verified working: gemini-2.5-flash-lite.
+  Set in .env as GEMINI_LLM_MODEL=gemini-2.5-flash-lite. Embeddings (text-embedding-004)
+  unaffected — they have free quota and ingestion succeeds independently.
 
 ## Known Issues
 - Test DB must be created before first run:
   `docker compose exec postgres psql -U accp -d accp_db -c "CREATE DATABASE accp_test;"`
+- Smoke test timing: it waits only 3s for ingestion. Right after `docker compose up`
+  the worker cold-starts (~5s Celery mingle), so the first /analyze can 409 with
+  "ingestion status: PENDING". Re-run once the worker is warm, or raise the sleep.

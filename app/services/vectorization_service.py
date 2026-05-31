@@ -21,10 +21,19 @@ class SimilarRuleResult:
 class VectorizationService:
     def __init__(self) -> None:
         genai.configure(api_key=settings.GOOGLE_API_KEY)
-        self._client = chromadb.HttpClient(
-            host=settings.CHROMA_HOST, port=settings.CHROMA_PORT
-        )
+        # Deferred: HttpClient connects on first use, not at import/instantiation time.
+        # This keeps the class safe to construct in test environments where ChromaDB
+        # is not running (e.g., pytest collection, offline unit tests).
+        self._chroma_client: Optional[chromadb.HttpClient] = None
         self._encoder = tiktoken.get_encoding("cl100k_base")
+
+    @property
+    def _client(self) -> chromadb.HttpClient:
+        if self._chroma_client is None:
+            self._chroma_client = chromadb.HttpClient(
+                host=settings.CHROMA_HOST, port=settings.CHROMA_PORT
+            )
+        return self._chroma_client
 
     # ── Public interface ──────────────────────────────────────────────────────
 

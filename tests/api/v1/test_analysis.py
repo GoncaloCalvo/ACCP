@@ -2,8 +2,8 @@
 Analysis endpoint tests.
 
 Covers:
-  POST /api/v1/analyze — auth guard, 202 PENDING trigger, ownership enforcement,
-                         schema validation, background task dispatch
+  POST /api/v1/analyze — auth guard, 202 PENDING trigger, 409 version-not-ready,
+                         ownership enforcement, schema validation, background task dispatch
   GET  /api/v1/analyze/{report_id} — auth guard, report retrieval, cross-user isolation
 """
 import uuid
@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import text
 
 pytestmark = pytest.mark.asyncio
 
@@ -27,7 +28,11 @@ async def alice_version(
     auth_headers: dict,
     alice_project: dict,
 ) -> dict:
-    """Uploads a document as Alice; returns {document_id, version_id, ...}."""
+    """Uploads a document as Alice; version remains in PENDING status.
+
+    Used for tests that check auth guards and ownership enforcement — those
+    code paths return before the version-status check so PENDING is fine.
+    """
     resp = await async_client.post(
         "/api/v1/documents/upload",
         headers=auth_headers,
@@ -40,6 +45,47 @@ async def alice_version(
     )
     assert resp.status_code == 202, resp.text
     return resp.json()
+
+
+@pytest_asyncio.fixture
+async def alice_ready_version(
+    async_client: AsyncClient,
+    auth_headers: dict,
+    alice_project: dict,
+    db_connection,
+) -> dict:
+    """Uploads a document and promotes the version to READY within the test transaction.
+
+    The upload endpoint creates a PENDING version.  The analysis endpoint now
+    enforces version.status == 'READY' before accepting the job.  We simulate
+    the Celery ingestion pipeline completing by issuing a direct UPDATE on the
+    same outer connection used by the test — no real commit, so the change is
+    rolled back with everything else at test teardown.
+    """
+    resp = await async_client.post(
+        "/api/v1/documents/upload",
+        headers=auth_headers,
+        data={
+            "project_id": alice_project["id"],
+            "title": "Analysis Ready Target",
+            "document_type": "LORE",
+        },
+        files={"file": _TEXT_FILE},
+    )
+    assert resp.status_code == 202, resp.text
+    data = resp.json()
+
+    # Promote to READY with extracted_text populated, mimicking the Celery task.
+    # The upload's session issued SAVEPOINT/RELEASE, so the row is visible here.
+    await db_connection.execute(
+        text(
+            "UPDATE document_versions "
+            "SET status = 'READY', extracted_text = 'Canonical lore content.' "
+            "WHERE id = :vid"
+        ),
+        {"vid": data["version_id"]},
+    )
+    return data
 
 
 @pytest.fixture
@@ -71,6 +117,7 @@ class TestSubmitAnalysis:
     async def test_unauthenticated_returns_401(
         self, async_client: AsyncClient, alice_project: dict, alice_version: dict
     ):
+        # Auth guard fires before version-status check — PENDING fixture is fine here.
         resp = await async_client.post(
             "/api/v1/analyze",
             json=_analysis_body(
@@ -86,7 +133,7 @@ class TestSubmitAnalysis:
         async_client: AsyncClient,
         auth_headers: dict,
         alice_project: dict,
-        alice_version: dict,
+        alice_ready_version: dict,
         mock_analysis_bg,
     ):
         resp = await async_client.post(
@@ -94,23 +141,43 @@ class TestSubmitAnalysis:
             headers=auth_headers,
             json=_analysis_body(
                 alice_project["id"],
-                alice_version["document_id"],
-                alice_version["version_id"],
+                alice_ready_version["document_id"],
+                alice_ready_version["version_id"],
             ),
         )
         assert resp.status_code == 202
         data = resp.json()
         assert data["status"] == "PENDING"
-        uuid.UUID(data["report_id"])  # asserts valid UUID; raises if malformed
+        uuid.UUID(data["report_id"])  # raises ValueError if malformed
 
     async def test_response_schema_has_required_fields(
         self,
         async_client: AsyncClient,
         auth_headers: dict,
         alice_project: dict,
-        alice_version: dict,
+        alice_ready_version: dict,
         mock_analysis_bg,
     ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_ready_version["document_id"],
+                alice_ready_version["version_id"],
+            ),
+        )
+        assert resp.status_code == 202
+        assert {"report_id", "status"}.issubset(resp.json().keys())
+
+    async def test_version_without_extracted_text_returns_409(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,  # PENDING upload — extracted_text is NULL
+    ):
+        """Analysis must be rejected when the Celery pipeline hasn't extracted text yet."""
         resp = await async_client.post(
             "/api/v1/analyze",
             headers=auth_headers,
@@ -120,8 +187,7 @@ class TestSubmitAnalysis:
                 alice_version["version_id"],
             ),
         )
-        assert resp.status_code == 202
-        assert {"report_id", "status"}.issubset(resp.json().keys())
+        assert resp.status_code == 409
 
     async def test_nonexistent_version_returns_404(
         self,
@@ -145,8 +211,7 @@ class TestSubmitAnalysis:
         async_client: AsyncClient,
         auth_headers_bob: dict,
         alice_project: dict,
-        alice_version: dict,
-        mock_analysis_bg,
+        alice_version: dict,  # ownership check fires before status check
     ):
         """Bob cannot trigger analysis on a version belonging to Alice."""
         resp = await async_client.post(
@@ -165,7 +230,7 @@ class TestSubmitAnalysis:
         async_client: AsyncClient,
         auth_headers: dict,
         alice_project: dict,
-        alice_version: dict,
+        alice_ready_version: dict,
         mock_analysis_bg,
     ):
         await async_client.post(
@@ -173,8 +238,8 @@ class TestSubmitAnalysis:
             headers=auth_headers,
             json=_analysis_body(
                 alice_project["id"],
-                alice_version["document_id"],
-                alice_version["version_id"],
+                alice_ready_version["document_id"],
+                alice_ready_version["version_id"],
             ),
         )
         mock_analysis_bg.assert_awaited_once()
@@ -208,15 +273,15 @@ class TestGetReport:
         async_client: AsyncClient,
         auth_headers: dict,
         alice_project: dict,
-        alice_version: dict,
+        alice_ready_version: dict,
         mock_analysis_bg,
     ):
         report_id = await self._submit(
             async_client,
             auth_headers,
             alice_project["id"],
-            alice_version["document_id"],
-            alice_version["version_id"],
+            alice_ready_version["document_id"],
+            alice_ready_version["version_id"],
             mock_analysis_bg,
         )
         resp = await async_client.get(f"/api/v1/analyze/{report_id}")
@@ -227,15 +292,15 @@ class TestGetReport:
         async_client: AsyncClient,
         auth_headers: dict,
         alice_project: dict,
-        alice_version: dict,
+        alice_ready_version: dict,
         mock_analysis_bg,
     ):
         report_id = await self._submit(
             async_client,
             auth_headers,
             alice_project["id"],
-            alice_version["document_id"],
-            alice_version["version_id"],
+            alice_ready_version["document_id"],
+            alice_ready_version["version_id"],
             mock_analysis_bg,
         )
         resp = await async_client.get(
@@ -263,7 +328,7 @@ class TestGetReport:
         auth_headers: dict,
         auth_headers_bob: dict,
         alice_project: dict,
-        alice_version: dict,
+        alice_ready_version: dict,
         mock_analysis_bg,
     ):
         """Bob cannot read Alice's analysis report."""
@@ -271,8 +336,8 @@ class TestGetReport:
             async_client,
             auth_headers,
             alice_project["id"],
-            alice_version["document_id"],
-            alice_version["version_id"],
+            alice_ready_version["document_id"],
+            alice_ready_version["version_id"],
             mock_analysis_bg,
         )
         resp = await async_client.get(

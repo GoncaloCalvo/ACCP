@@ -15,9 +15,9 @@ celery[redis]==5.4.0
 redis==5.0.6
 
 # AI & Vector Database (MDD Section 2.2, 5.3 & 5.4)
-#google-generativeai==0.8.3
-#chromadb==0.5.3
-#tiktoken==0.7.0
+google-generativeai==0.8.3
+chromadb==0.5.3
+tiktoken==0.7.0
 
 # Text Extraction Services (MDD Section 2.2 & 5.2)
 pdfminer.six==20221105

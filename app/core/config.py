@@ -29,6 +29,10 @@ class Settings(BaseSettings):
 
     # Google Gemini — single key covers LLM + embeddings
     GOOGLE_API_KEY: str
+    # LLM model for continuity analysis. Default per MDD; override via env when
+    # the default model's free-tier quota is unavailable for your key
+    # (e.g. set GEMINI_LLM_MODEL=gemini-1.5-flash).
+    GEMINI_LLM_MODEL: str = "gemini-2.0-flash"
 
     # JWT
     JWT_ALGORITHM: str = "HS256"

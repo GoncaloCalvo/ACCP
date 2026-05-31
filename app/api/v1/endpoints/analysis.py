@@ -59,10 +59,24 @@ async def submit_analysis(
             Project.owner_id == user_id,
         )
     )
-    if result.scalar_one_or_none() is None:
+    version = result.scalar_one_or_none()
+    if version is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document version not found or not owned by you.",
+        )
+    # extracted_text is persisted during the VECTORIZING step, before the
+    # ChromaDB call.  Checking this — not version.status — is the correct
+    # invariant: it allows analysis when vectorization failed but text was
+    # extracted, and rejects cleanly when the Celery pipeline hasn't run yet.
+    if version.extracted_text is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Document version has no extracted text yet "
+                f"(ingestion status: {version.status}). "
+                "Wait for the Celery worker to finish processing before submitting."
+            ),
         )
 
     report = AnalysisReport(

@@ -177,7 +177,7 @@ class ContinuityAnalysisService:
 
             report.status = "COMPLETE"
             report.report_payload = report_payload
-            report.llm_model = "gemini-2.0-flash"
+            report.llm_model = settings.GEMINI_LLM_MODEL
             report.prompt_tokens = prompt_tokens
             report.completion_tokens = completion_tokens
             report.latency_ms = latency_ms
@@ -244,7 +244,7 @@ class ContinuityAnalysisService:
         """Calls Gemini 2.0 Flash; returns (text, prompt_tokens, completion_tokens, latency_ms)."""
         start = time.monotonic()
         model = genai.GenerativeModel(
-            model_name="gemini-2.0-flash",
+            model_name=settings.GEMINI_LLM_MODEL,
             system_instruction=system_prompt,
         )
         response = model.generate_content(
