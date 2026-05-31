@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2025-05-30 — Session 1
+**Last Updated:** 2026-05-31 — Session 2
 **MDD Version:** v1.1.0
 
 ## Project
@@ -27,19 +27,19 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [ ] app/main.py — FastAPI app factory with router included
 - [x] app/api/v1/endpoints/auth.py — register + token endpoints
 - [x] app/api/v1/endpoints/projects.py
-- [ ] app/api/v1/endpoints/documents.py — upload + history + text
+- [x] app/api/v1/endpoints/documents.py — POST /upload live (202 PENDING); history + text stubs remain
 - [ ] app/api/v1/endpoints/analysis.py
-- [ ] app/services/storage_service.py
+- [x] app/services/storage_service.py — save() + read() implemented
 - [ ] app/services/text_extraction_service.py
 - [ ] app/services/vectorization_service.py — Gemini embeddings
-- [ ] app/services/document_ingestion_service.py
+- [x] app/services/document_ingestion_service.py — ingest_document() implemented; Celery enqueue wired
 - [ ] app/services/continuity_analysis_service.py — Gemini LLM
 - [ ] app/tasks/celery_app.py — process_document_version task
 - [ ] Smoke test passing (Section 7.11)
 - [ ] Full upload → vectorize → analyze flow working end-to-end
 
 ## Active Task
-Currently working on: **documents.py endpoint — next after projects**
+Currently working on: **text_extraction_service.py + process_document_version Celery task**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
