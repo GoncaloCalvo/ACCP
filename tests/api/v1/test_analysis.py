@@ -1,0 +1,281 @@
+"""
+Analysis endpoint tests.
+
+Covers:
+  POST /api/v1/analyze — auth guard, 202 PENDING trigger, ownership enforcement,
+                         schema validation, background task dispatch
+  GET  /api/v1/analyze/{report_id} — auth guard, report retrieval, cross-user isolation
+"""
+import uuid
+from unittest.mock import AsyncMock, patch
+
+import pytest
+import pytest_asyncio
+from httpx import AsyncClient
+
+pytestmark = pytest.mark.asyncio
+
+_TEXT_FILE = ("rules.md", b"# World Rules\n\nThe sun is the source of all magic.", "text/markdown")
+
+
+# ── Fixtures ──────────────────────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def alice_version(
+    async_client: AsyncClient,
+    auth_headers: dict,
+    alice_project: dict,
+) -> dict:
+    """Uploads a document as Alice; returns {document_id, version_id, ...}."""
+    resp = await async_client.post(
+        "/api/v1/documents/upload",
+        headers=auth_headers,
+        data={
+            "project_id": alice_project["id"],
+            "title": "Analysis Target",
+            "document_type": "LORE",
+        },
+        files={"file": _TEXT_FILE},
+    )
+    assert resp.status_code == 202, resp.text
+    return resp.json()
+
+
+@pytest.fixture
+def mock_analysis_bg():
+    """Patches the background coroutine so no real DB/Gemini work runs in tests."""
+    with patch(
+        "app.api.v1.endpoints.analysis._run_analysis_background",
+        new_callable=AsyncMock,
+    ) as m:
+        yield m
+
+
+def _analysis_body(project_id: str, document_id: str, version_id: str) -> dict:
+    return {
+        "project_id": project_id,
+        "document_id": document_id,
+        "version_id": version_id,
+        "analysis_mode": "FULL",
+        "top_k_rules": 15,
+    }
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# POST /api/v1/analyze
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestSubmitAnalysis:
+    async def test_unauthenticated_returns_401(
+        self, async_client: AsyncClient, alice_project: dict, alice_version: dict
+    ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            json=_analysis_body(
+                alice_project["id"],
+                alice_version["document_id"],
+                alice_version["version_id"],
+            ),
+        )
+        assert resp.status_code == 401
+
+    async def test_authenticated_returns_202_pending(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_version["document_id"],
+                alice_version["version_id"],
+            ),
+        )
+        assert resp.status_code == 202
+        data = resp.json()
+        assert data["status"] == "PENDING"
+        uuid.UUID(data["report_id"])  # asserts valid UUID; raises if malformed
+
+    async def test_response_schema_has_required_fields(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_version["document_id"],
+                alice_version["version_id"],
+            ),
+        )
+        assert resp.status_code == 202
+        assert {"report_id", "status"}.issubset(resp.json().keys())
+
+    async def test_nonexistent_version_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+    ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                str(uuid.uuid4()),
+                str(uuid.uuid4()),
+            ),
+        )
+        assert resp.status_code == 404
+
+    async def test_cross_user_version_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers_bob: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        """Bob cannot trigger analysis on a version belonging to Alice."""
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers_bob,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_version["document_id"],
+                alice_version["version_id"],
+            ),
+        )
+        assert resp.status_code == 404
+
+    async def test_background_task_is_enqueued(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_version["document_id"],
+                alice_version["version_id"],
+            ),
+        )
+        mock_analysis_bg.assert_awaited_once()
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# GET /api/v1/analyze/{report_id}
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestGetReport:
+    async def _submit(
+        self,
+        client: AsyncClient,
+        headers: dict,
+        project_id: str,
+        document_id: str,
+        version_id: str,
+        mock_bg,
+    ) -> str:
+        resp = await client.post(
+            "/api/v1/analyze",
+            headers=headers,
+            json=_analysis_body(project_id, document_id, version_id),
+        )
+        assert resp.status_code == 202
+        return resp.json()["report_id"]
+
+    async def test_unauthenticated_returns_401(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        report_id = await self._submit(
+            async_client,
+            auth_headers,
+            alice_project["id"],
+            alice_version["document_id"],
+            alice_version["version_id"],
+            mock_analysis_bg,
+        )
+        resp = await async_client.get(f"/api/v1/analyze/{report_id}")
+        assert resp.status_code == 401
+
+    async def test_owner_gets_200_with_correct_schema(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        report_id = await self._submit(
+            async_client,
+            auth_headers,
+            alice_project["id"],
+            alice_version["document_id"],
+            alice_version["version_id"],
+            mock_analysis_bg,
+        )
+        resp = await async_client.get(
+            f"/api/v1/analyze/{report_id}", headers=auth_headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert {"report_id", "status", "report", "created_at", "completed_at"}.issubset(
+            data.keys()
+        )
+        assert data["report_id"] == report_id
+        assert data["status"] == "PENDING"
+
+    async def test_nonexistent_report_returns_404(
+        self, async_client: AsyncClient, auth_headers: dict
+    ):
+        resp = await async_client.get(
+            f"/api/v1/analyze/{uuid.uuid4()}", headers=auth_headers
+        )
+        assert resp.status_code == 404
+
+    async def test_cross_user_report_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        auth_headers_bob: dict,
+        alice_project: dict,
+        alice_version: dict,
+        mock_analysis_bg,
+    ):
+        """Bob cannot read Alice's analysis report."""
+        report_id = await self._submit(
+            async_client,
+            auth_headers,
+            alice_project["id"],
+            alice_version["document_id"],
+            alice_version["version_id"],
+            mock_analysis_bg,
+        )
+        resp = await async_client.get(
+            f"/api/v1/analyze/{report_id}", headers=auth_headers_bob
+        )
+        assert resp.status_code == 404

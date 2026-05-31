@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-05-31 — Session 5
+**Last Updated:** 2026-05-31 — Session 6
 **MDD Version:** v1.1.0
 
 ## Project
@@ -28,7 +28,7 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] app/api/v1/endpoints/auth.py — register + token endpoints
 - [x] app/api/v1/endpoints/projects.py
 - [x] app/api/v1/endpoints/documents.py — POST /upload live (202 PENDING); history + text stubs remain
-- [ ] app/api/v1/endpoints/analysis.py
+- [x] app/api/v1/endpoints/analysis.py — POST /analyze (202 PENDING + BG task) + GET /analyze/{report_id}
 - [x] app/services/storage_service.py — save() + read() implemented
 - [x] app/services/text_extraction_service.py — extract() + _extract_pdf/docx/normalize implemented
 - [x] app/services/vectorization_service.py — Gemini embeddings + ChromaDB upsert/query implemented
@@ -41,11 +41,12 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] tests/api/v1/test_documents.py — 401, 202 PENDING, 404, 415, 422, 409 duplicate
 - [x] pytest.ini — asyncio_mode=auto, testpaths=tests
 - [x] tests/services/test_continuity_analysis.py — 23 tests, all green (no Docker required)
+- [x] tests/api/v1/test_analysis.py — 10 tests: 401 guards, 202 trigger, 404 ownership, BG dispatch, schema validation
 - [ ] Smoke test passing (Section 7.11)
 - [ ] Full upload → vectorize → analyze flow working end-to-end
 
 ## Active Task
-Currently working on: **app/api/v1/endpoints/analysis.py — POST /analyze + GET /analyze/{report_id}**
+Currently working on: **Smoke test (Section 7.11) + end-to-end flow verification**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
