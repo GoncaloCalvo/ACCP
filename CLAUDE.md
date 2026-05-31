@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-05-31 — Session 2
+**Last Updated:** 2026-05-31 — Session 5
 **MDD Version:** v1.1.0
 
 ## Project
@@ -30,16 +30,21 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] app/api/v1/endpoints/documents.py — POST /upload live (202 PENDING); history + text stubs remain
 - [ ] app/api/v1/endpoints/analysis.py
 - [x] app/services/storage_service.py — save() + read() implemented
-- [ ] app/services/text_extraction_service.py
+- [x] app/services/text_extraction_service.py — extract() + _extract_pdf/docx/normalize implemented
 - [ ] app/services/vectorization_service.py — Gemini embeddings
 - [x] app/services/document_ingestion_service.py — ingest_document() implemented; Celery enqueue wired
 - [ ] app/services/continuity_analysis_service.py — Gemini LLM
-- [ ] app/tasks/celery_app.py — process_document_version task
+- [x] app/tasks/celery_app.py — process_document_version task implemented (asyncio.run + full MDD pipeline)
+- [x] tests/conftest.py — fixed: sync schema fixture (asyncio.run), NullPool, fresh session per request
+- [x] tests/api/v1/test_auth.py — register + token (happy/sad paths, JWT claim validation)
+- [x] tests/api/v1/test_projects.py — creation, owner assignment, multi-user isolation
+- [x] tests/api/v1/test_documents.py — 401, 202 PENDING, 404, 415, 422, 409 duplicate
+- [x] pytest.ini — asyncio_mode=auto, testpaths=tests
 - [ ] Smoke test passing (Section 7.11)
 - [ ] Full upload → vectorize → analyze flow working end-to-end
 
 ## Active Task
-Currently working on: **text_extraction_service.py + process_document_version Celery task**
+Currently working on: **Run test suite — requires `accp_test` PG DB; then vectorization_service.py**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
@@ -48,4 +53,5 @@ Currently working on: **text_extraction_service.py + process_document_version Ce
   _embed_texts() loops per-text (Gemini has no batch embedding endpoint).
 
 ## Known Issues
-- None yet
+- Test DB must be created before first run:
+  `docker compose exec postgres psql -U accp -d accp_db -c "CREATE DATABASE accp_test;"`
