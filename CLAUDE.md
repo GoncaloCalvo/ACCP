@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-05-31 — Session 6
+**Last Updated:** 2026-05-31 — Session 7
 **MDD Version:** v1.1.0
 
 ## Project
@@ -29,6 +29,10 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] app/api/v1/endpoints/projects.py
 - [x] app/api/v1/endpoints/documents.py — POST /upload live (202 PENDING); history + text stubs remain
 - [x] app/api/v1/endpoints/analysis.py — POST /analyze (202 PENDING + BG task) + GET /analyze/{report_id}
+- [x] app/api/v1/endpoints/rules.py — full CRUD (POST/GET list/GET one/PUT/DELETE) under
+      /projects/{project_id}/rules; project-ownership tenant guards (404); VectorizationService
+      .index_continuity_rule hook on POST + PUT (via asyncio.to_thread). Stubs removed from projects.py.
+- [x] app/schemas/rule.py — RuleCreate / RuleUpdate / RuleResponse / RuleListResponse
 - [x] app/services/storage_service.py — save() + read() implemented
 - [x] app/services/text_extraction_service.py — extract() + _extract_pdf/docx/normalize implemented
 - [x] app/services/vectorization_service.py — Gemini embeddings + ChromaDB upsert/query implemented
@@ -42,11 +46,15 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] pytest.ini — asyncio_mode=auto, testpaths=tests
 - [x] tests/services/test_continuity_analysis.py — 23 tests, all green (no Docker required)
 - [x] tests/api/v1/test_analysis.py — 10 tests: 401 guards, 202 trigger, 404 ownership, BG dispatch, schema validation
+- [x] tests/api/v1/test_rules.py — 23 tests: auth guards, create+409 dup+422 bad type, list filters,
+      cross-user/cross-project 404 isolation, vector-hook dispatch assertions, PUT re-index, DELETE
 - [x] Smoke test passing (Section 7.11)
 - [x] Full upload → vectorize → analyze flow working end-to-end (status COMPLETE, 2026-05-31)
 
 ## Active Task
-Currently working on: **MVP complete end-to-end. Next: Initial Alembic migration + app/main.py checklist gaps; continuity_rules CRUD endpoints (MDD 4.4) to populate corpus for non-empty analysis.**
+Currently working on: **Continuity-rules management layer DONE (MDD 4.4 CRUD + vector hook + tenant
+isolation, 23 tests green). Corpus can now be populated for non-empty analysis runs.
+Next: Initial Alembic migration generated/applied; close app/main.py checklist gap.**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
@@ -60,7 +68,21 @@ Currently working on: **MVP complete end-to-end. Next: Initial Alembic migration
   Set in .env as GEMINI_LLM_MODEL=gemini-2.5-flash-lite. Embeddings (text-embedding-004)
   unaffected — they have free quota and ingestion succeeds independently.
 
+- 2026-05-31 (S7): Continuity-rules router lives in its own file
+  (app/api/v1/endpoints/rules.py, prefix /projects/{project_id}/rules), not inside projects.py.
+  POST/PUT synchronously fire VectorizationService.index_continuity_rule via asyncio.to_thread
+  so the blocking Gemini-embed + ChromaDB upsert never stalls the event loop; chroma_chunk_id is
+  persisted on the same commit. Tenant isolation = two gates: _assert_project_owned (project.owner_id
+  == caller) then a project_id predicate on the rule lookup — both yield 404 (non-enumerable, never
+  403) so foreign UUIDs and foreign tenants are indistinguishable from missing. PUT is partial
+  (model_dump(exclude_unset)) and always re-indexes.
+
 ## Known Issues
+- PRE-EXISTING (not from S7 rules work): tests/services/test_continuity_analysis.py
+  ::test_run_analysis_full_mode_marks_report_complete asserts llm_model == "gemini-2.0-flash",
+  but .env sets GEMINI_LLM_MODEL=gemini-2.5-flash-lite which config.py loads, so run_analysis
+  records the override. Fix = update the test to read settings.GEMINI_LLM_MODEL (or unset the env
+  for that test). 116 pass / 1 fail; the failure is this config/test mismatch only.
 - Test DB must be created before first run:
   `docker compose exec postgres psql -U accp -d accp_db -c "CREATE DATABASE accp_test;"`
 - Smoke test timing: it waits only 3s for ingestion. Right after `docker compose up`

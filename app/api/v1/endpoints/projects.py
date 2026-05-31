@@ -108,19 +108,8 @@ async def get_project(
     )
 
 
-@router.post("/{project_id}/rules", status_code=201)
-async def create_rule(project_id: uuid.UUID):
-    raise NotImplementedError
-
-
-@router.get("/{project_id}/rules")
-async def list_rules(project_id: uuid.UUID):
-    raise NotImplementedError
-
-
-@router.patch("/{project_id}/rules/{rule_id}")
-async def update_rule(project_id: uuid.UUID, rule_id: uuid.UUID):
-    raise NotImplementedError
+# Continuity-rule CRUD now lives in app/api/v1/endpoints/rules.py (its own
+# router, prefix /projects/{project_id}/rules) — see api/v1/router.py.
 
 
 @router.get("/{project_id}/reports")
