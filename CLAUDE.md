@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-05-31 — Session 8
+**Last Updated:** 2026-05-31 — Session 9
 **MDD Version:** v1.1.0
 
 ## Project
@@ -23,8 +23,8 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] app/db/models/ — all 4 model files (users, projects, documents, document_versions,
       continuity_rules, analysis_reports)
 - [x] alembic/env.py configured for async
-- [ ] Initial Alembic migration generated and applied
-- [ ] app/main.py — FastAPI app factory with router included
+- [x] Initial Alembic migration generated and applied (head: 1bbaa39b5323)
+- [x] app/main.py — FastAPI app factory with router + CORSMiddleware (dev origins: 3000/5173/8000)
 - [x] app/api/v1/endpoints/auth.py — register + token endpoints
 - [x] app/api/v1/endpoints/projects.py
 - [x] app/api/v1/endpoints/documents.py — POST /upload live (202 PENDING); history + text stubs remain
@@ -52,9 +52,8 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] Full upload → vectorize → analyze flow working end-to-end (status COMPLETE, 2026-05-31)
 
 ## Active Task
-Currently working on: **All 117 tests green (100%). Stale model-string assertion fixed in
-test_run_analysis_full_mode_marks_report_complete — now reads settings.GEMINI_LLM_MODEL dynamically.
-Next: Initial Alembic migration generated/applied; close app/main.py checklist gap.**
+**Backend MVP sealed (Session 9).** All checklist items complete. Migration at head (1bbaa39b5323).
+CORSMiddleware live on dev origins 3000/5173/8000. Ready for frontend integration.
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
@@ -82,6 +81,11 @@ Next: Initial Alembic migration generated/applied; close app/main.py checklist g
   == caller) then a project_id predicate on the rule lookup — both yield 404 (non-enumerable, never
   403) so foreign UUIDs and foreign tenants are indistinguishable from missing. PUT is partial
   (model_dump(exclude_unset)) and always re-indexes.
+
+- 2026-05-31 (S9): Backend MVP housekeeping complete. Alembic migration 1bbaa39b5323 confirmed at
+  head (was already applied from prior session). CORSMiddleware added to app/main.py with dev
+  origins localhost:3000/5173/8000; allow_credentials=True, allow_methods/headers=["*"].
+  Both checklist gaps (migration + main.py) closed.
 
 ## Known Issues
 - Test DB must be created before first run:
