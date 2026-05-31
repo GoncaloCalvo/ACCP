@@ -31,7 +31,7 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [ ] app/api/v1/endpoints/analysis.py
 - [x] app/services/storage_service.py — save() + read() implemented
 - [x] app/services/text_extraction_service.py — extract() + _extract_pdf/docx/normalize implemented
-- [ ] app/services/vectorization_service.py — Gemini embeddings
+- [x] app/services/vectorization_service.py — Gemini embeddings + ChromaDB upsert/query implemented
 - [x] app/services/document_ingestion_service.py — ingest_document() implemented; Celery enqueue wired
 - [ ] app/services/continuity_analysis_service.py — Gemini LLM
 - [x] app/tasks/celery_app.py — process_document_version task implemented (asyncio.run + full MDD pipeline)
@@ -44,7 +44,7 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [ ] Full upload → vectorize → analyze flow working end-to-end
 
 ## Active Task
-Currently working on: **Run test suite — requires `accp_test` PG DB; then vectorization_service.py**
+Currently working on: **continuity_analysis_service.py (MDD Section 5.4) — Gemini LLM integration**
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
