@@ -66,8 +66,14 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] `frontend/src/types/auth.ts` — AuthTokenPayload, AuthState interfaces
 - [x] `frontend/src/api/client.ts` — axiosInstance (baseURL: localhost:8000/api/v1); request interceptor (Bearer); response interceptor (401 redirect, 404 guard, error normalisation)
 - [x] `frontend/src/context/AuthContext.tsx` — AuthProvider (localStorage persistence, JWT decode, expiry watchdog); useAuth hook
-- [ ] `frontend/src/types/api.ts` — Project, Document, Rule, Report, ConflictCard types
-- [ ] `frontend/src/services/` — authService, projectService, ruleService, documentService, reportService
+- [x] `frontend/src/types/api.ts` — ProjectListItem, ProjectDetail, Project, DocumentUploadResponse,
+      Rule, RuleCreatePayload, RuleUpdatePayload, ConflictCard, ReportPayload,
+      AnalysisSubmitResponse, Report, AnalysisRequest — all typed against actual backend schemas
+- [x] `frontend/src/services/` — authService, projectService, ruleService, documentService,
+      reportService, axiosInstance (re-export), index barrel; all aligned to real backend routes
+      (/documents/upload, /analyze, paginated /projects)
+- [x] `frontend/src/context/ProjectContext.tsx` — ProjectProvider with loadProject (fetch from API),
+      setActiveProject(id, name) convenience setter, clearActiveProject; useProject hook
 - [ ] `frontend/src/router.tsx` — route matrix with lazy pages + ProtectedRoute
 - [ ] `frontend/src/main.tsx` — AuthProvider + ProjectProvider + RouterProvider entry
 - [ ] `frontend/src/pages/AuthPage.tsx`
@@ -76,10 +82,10 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [ ] `frontend/src/pages/ReportPage.tsx`
 - [ ] `frontend/src/components/` — layout, ui primitives, feature components
 - [ ] `frontend/src/hooks/useReportPoller.ts` — 2-second polling mechanism
-- [ ] `frontend/src/contexts/ProjectContext.tsx` — active project state
 
 ## Active Task
-**Phase 2 — Frontend (Session 10).** Scaffold + networking core locked in. Next: api.ts types → service modules → router → main.tsx → pages.
+**Phase 2 — Frontend (Session 10).** Types + service layer + ProjectContext complete (tsc clean).
+Next: router.tsx → main.tsx → pages (AuthPage, DashboardPage, WorkspacePage, ReportPage) → components.
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
