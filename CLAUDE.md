@@ -78,20 +78,24 @@ Do not deviate from its schemas, API contracts, or service boundaries.
       /projects/:project_id, /projects/:project_id/reports/:report_id), / + * redirects to
       /dashboard; all pages React.lazy + Suspense; ProtectedRoute as layout element
 - [x] `frontend/src/main.tsx` — AuthProvider > ProjectProvider > RouterProvider entry; StrictMode
-- [x] `frontend/src/pages/AuthPage.tsx` — stub
-- [x] `frontend/src/pages/DashboardPage.tsx` — stub
+- [x] `frontend/src/pages/AuthPage.tsx` — mode-toggled login/register card; tabs, labeled inputs,
+      error alert, disabled-during-loading submit; calls authService.register then login; navigate /dashboard
+- [x] `frontend/src/pages/DashboardPage.tsx` — sticky NavBar (email + logout); project grid
+      (ProjectGridSkeleton → EmptyState → grid + AddProjectCard); CreateProjectModal overlay
+      (name required, description optional, Escape/backdrop close, error feedback); setActiveProject
+      + navigate on card click and after creation; tsc clean
 - [x] `frontend/src/pages/WorkspacePage.tsx` — stub
 - [x] `frontend/src/pages/ReportPage.tsx` — stub
 - [x] `frontend/src/components/ProtectedRoute.tsx` — reads isLoggedIn from useAuth(); Outlet or
       Navigate to /auth
 - [x] `frontend/src/hooks/useReportPoller.ts` — 2-second setInterval polling; auto-stops on
       COMPLETE/FAILED or unmount; exposes { report, status, error, loading }
-- [ ] `frontend/src/components/` — layout, ui primitives, feature components
+- [ ] `frontend/src/components/` — layout, ui primitives, feature components (TopNav, WorkspacePage panels, ReportPage components)
 
 ## Active Task
-**Phase 2 — Frontend (Session 10).** App shell complete: router, ProtectedRoute, useReportPoller,
-page stubs, main.tsx bootstrap — tsc clean.
-Next: feature components → AuthPage (login/register forms) → DashboardPage → WorkspacePage → ReportPage.
+**Phase 2 — Frontend (Session 11).** AuthPage and DashboardPage fully implemented — tsc clean.
+Next: WorkspacePage (RulesPanel + ManuscriptsPanel + dropzone) → ReportPage (polling + ConflictBoard)
+→ extract shared layout components (TopNav, RootLayout, PageSkeleton) into src/components/layout/.
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
