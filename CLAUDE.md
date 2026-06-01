@@ -51,9 +51,35 @@ Do not deviate from its schemas, API contracts, or service boundaries.
 - [x] Smoke test passing (Section 7.11)
 - [x] Full upload → vectorize → analyze flow working end-to-end (status COMPLETE, 2026-05-31)
 
+## Frontend Commands
+- **Dev server:** `cd frontend && npm run dev`  (Vite HMR on http://localhost:5173)
+- **Production build:** `cd frontend && npm run build`
+- **Type check:** `cd frontend && npx tsc -b --noEmit`
+
+## Frontend Build Checklist
+- [x] `frontend/` — Vite 8 + React 19 + TypeScript 6 scaffold
+- [x] Core deps: axios@1, react-router-dom@7, tailwindcss@3, postcss, autoprefixer
+- [x] `frontend/tailwind.config.js` — content scanning for ./index.html + ./src/**
+- [x] `frontend/src/index.css` — @tailwind directives; body @apply bg-slate-950
+- [x] `frontend/vite.config.ts` — path aliases (@, @components, @contexts→src/context, @hooks, @services, @utils) + /api proxy to localhost:8000
+- [x] `frontend/tsconfig.app.json` — strict, noUncheckedIndexedAccess, paths aligned to vite aliases
+- [x] `frontend/src/types/auth.ts` — AuthTokenPayload, AuthState interfaces
+- [x] `frontend/src/api/client.ts` — axiosInstance (baseURL: localhost:8000/api/v1); request interceptor (Bearer); response interceptor (401 redirect, 404 guard, error normalisation)
+- [x] `frontend/src/context/AuthContext.tsx` — AuthProvider (localStorage persistence, JWT decode, expiry watchdog); useAuth hook
+- [ ] `frontend/src/types/api.ts` — Project, Document, Rule, Report, ConflictCard types
+- [ ] `frontend/src/services/` — authService, projectService, ruleService, documentService, reportService
+- [ ] `frontend/src/router.tsx` — route matrix with lazy pages + ProtectedRoute
+- [ ] `frontend/src/main.tsx` — AuthProvider + ProjectProvider + RouterProvider entry
+- [ ] `frontend/src/pages/AuthPage.tsx`
+- [ ] `frontend/src/pages/DashboardPage.tsx`
+- [ ] `frontend/src/pages/WorkspacePage.tsx`
+- [ ] `frontend/src/pages/ReportPage.tsx`
+- [ ] `frontend/src/components/` — layout, ui primitives, feature components
+- [ ] `frontend/src/hooks/useReportPoller.ts` — 2-second polling mechanism
+- [ ] `frontend/src/contexts/ProjectContext.tsx` — active project state
+
 ## Active Task
-**Backend MVP sealed (Session 9).** All checklist items complete. Migration at head (1bbaa39b5323).
-CORSMiddleware live on dev origins 3000/5173/8000. Ready for frontend integration.
+**Phase 2 — Frontend (Session 10).** Scaffold + networking core locked in. Next: api.ts types → service modules → router → main.tsx → pages.
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
