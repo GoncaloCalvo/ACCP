@@ -95,7 +95,7 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
       const result = await documentService.upload(
         projectId,
         title,
-        'MANUSCRIPT',
+        'LORE',
         file,
         (pct) => setUploadPct(pct),
       );
