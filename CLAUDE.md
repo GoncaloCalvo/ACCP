@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-05-31 — Session 9
+**Last Updated:** 2026-06-01 — Session 10
 **MDD Version:** v1.1.0
 
 ## Project
@@ -74,18 +74,24 @@ Do not deviate from its schemas, API contracts, or service boundaries.
       (/documents/upload, /analyze, paginated /projects)
 - [x] `frontend/src/context/ProjectContext.tsx` — ProjectProvider with loadProject (fetch from API),
       setActiveProject(id, name) convenience setter, clearActiveProject; useProject hook
-- [ ] `frontend/src/router.tsx` — route matrix with lazy pages + ProtectedRoute
-- [ ] `frontend/src/main.tsx` — AuthProvider + ProjectProvider + RouterProvider entry
-- [ ] `frontend/src/pages/AuthPage.tsx`
-- [ ] `frontend/src/pages/DashboardPage.tsx`
-- [ ] `frontend/src/pages/WorkspacePage.tsx`
-- [ ] `frontend/src/pages/ReportPage.tsx`
+- [x] `frontend/src/router.tsx` — createBrowserRouter: /auth, protected group (/dashboard,
+      /projects/:project_id, /projects/:project_id/reports/:report_id), / + * redirects to
+      /dashboard; all pages React.lazy + Suspense; ProtectedRoute as layout element
+- [x] `frontend/src/main.tsx` — AuthProvider > ProjectProvider > RouterProvider entry; StrictMode
+- [x] `frontend/src/pages/AuthPage.tsx` — stub
+- [x] `frontend/src/pages/DashboardPage.tsx` — stub
+- [x] `frontend/src/pages/WorkspacePage.tsx` — stub
+- [x] `frontend/src/pages/ReportPage.tsx` — stub
+- [x] `frontend/src/components/ProtectedRoute.tsx` — reads isLoggedIn from useAuth(); Outlet or
+      Navigate to /auth
+- [x] `frontend/src/hooks/useReportPoller.ts` — 2-second setInterval polling; auto-stops on
+      COMPLETE/FAILED or unmount; exposes { report, status, error, loading }
 - [ ] `frontend/src/components/` — layout, ui primitives, feature components
-- [ ] `frontend/src/hooks/useReportPoller.ts` — 2-second polling mechanism
 
 ## Active Task
-**Phase 2 — Frontend (Session 10).** Types + service layer + ProjectContext complete (tsc clean).
-Next: router.tsx → main.tsx → pages (AuthPage, DashboardPage, WorkspacePage, ReportPage) → components.
+**Phase 2 — Frontend (Session 10).** App shell complete: router, ProtectedRoute, useReportPoller,
+page stubs, main.tsx bootstrap — tsc clean.
+Next: feature components → AuthPage (login/register forms) → DashboardPage → WorkspacePage → ReportPage.
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
