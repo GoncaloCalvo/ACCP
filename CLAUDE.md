@@ -1,5 +1,5 @@
 # CLAUDE.md — ACCP Session State File
-**Last Updated:** 2026-06-01 — Session 10
+**Last Updated:** 2026-06-01 — Session 11
 **MDD Version:** v1.1.0
 
 ## Project
@@ -90,12 +90,15 @@ Do not deviate from its schemas, API contracts, or service boundaries.
       Navigate to /auth
 - [x] `frontend/src/hooks/useReportPoller.ts` — 2-second setInterval polling; auto-stops on
       COMPLETE/FAILED or unmount; exposes { report, status, error, loading }
-- [ ] `frontend/src/components/` — layout, ui primitives, feature components (TopNav, WorkspacePage panels, ReportPage components)
+- [x] `frontend/src/components/workspace/RulesPanel.tsx` — rules list, inline add form (key/type/text), delete with confirm popover; MECHANIC/CHARACTER/LORE types; refreshes on POST
+- [x] `frontend/src/components/workspace/ManuscriptsPanel.tsx` — native HTML5 drag-and-drop zone; progress bar upload; local doc list; "Analyze Continuity →" enqueues via reportService.enqueue → navigates to report
+- [x] `frontend/src/pages/WorkspacePage.tsx` — split-pane layout; breadcrumb nav bar; loads project via ProjectContext; skeleton loading state; tsc clean
+- [x] `frontend/src/pages/ReportPage.tsx` — wired to useReportPoller(report_id); PENDING spinner; FAILED error state; COMPLETE ConflictBoard; severity badges (CRITICAL/HIGH/MEDIUM/LOW); offending passage blockquote; explanation + suggested fix; tsc clean
 
 ## Active Task
-**Phase 2 — Frontend (Session 11).** AuthPage and DashboardPage fully implemented — tsc clean.
-Next: WorkspacePage (RulesPanel + ManuscriptsPanel + dropzone) → ReportPage (polling + ConflictBoard)
-→ extract shared layout components (TopNav, RootLayout, PageSkeleton) into src/components/layout/.
+**Phase 2 — Frontend (Session 11).** All core pages implemented and tsc clean.
+Next: smoke-test the full upload → analyze → report flow end-to-end in the browser; then extract
+shared layout primitives (TopNav, RootLayout, PageSkeleton) into src/components/layout/ if needed.
 
 ## Decisions Log
 - 2025-05-30: Replaced anthropic+openai with google-generativeai (free tier).
