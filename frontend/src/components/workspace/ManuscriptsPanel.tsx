@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { documentService } from '@services/documentService';
 import { reportService } from '@services/reportService';
+import { AnalysisHistoryPanel } from '@components/workspace/AnalysisHistoryPanel';
 import type { AnalysisRequest, DocumentUploadResponse } from '@/types/api';
 
 type UploadedDoc = DocumentUploadResponse & { filename: string; uploaded_at: string };
@@ -160,7 +161,7 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="h-full flex flex-col px-6 py-6">
+    <div className="flex flex-col px-6 py-6">
       {/* Header */}
       <div className="mb-6">
         <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-1">
@@ -251,7 +252,7 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
       )}
 
       {/* Document list */}
-      <div className="space-y-3 flex-1 overflow-y-auto">
+      <div className="space-y-3">
         {docs.length === 0 ? (
           <p className="text-sm text-slate-500 text-center pt-8">
             No manuscripts uploaded yet.
@@ -267,6 +268,9 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
           ))
         )}
       </div>
+
+      {/* Past analyses — persists across sessions, fetched from the backend */}
+      <AnalysisHistoryPanel projectId={projectId} />
     </div>
   );
 }

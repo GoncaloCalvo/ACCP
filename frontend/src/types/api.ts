@@ -125,3 +125,17 @@ export interface AnalysisRequest {
   analysis_mode?: string;
   top_k_rules?: number;
 }
+
+/** One row of GET /projects/:id/reports — the analysis history list. */
+export interface ReportListItem {
+  report_id: string;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETE' | 'FAILED';
+  target_document_title: string | null;
+  created_at: string;
+}
+
+/** Returned by GET /projects/:id/reports */
+export interface ReportListResponse {
+  items: ReportListItem[];
+  total: number;
+}

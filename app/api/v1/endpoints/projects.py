@@ -6,9 +6,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.dependencies import CurrentUserId, DbSession
-from app.db.models.continuity_rule import ContinuityRule
+from app.db.models.continuity_rule import AnalysisReport, ContinuityRule
 from app.db.models.document import Document
+from app.db.models.document_version import DocumentVersion
 from app.db.models.project import Project
+from app.schemas.analysis import ReportListItem, ReportListResponse
 from app.schemas.project import (
     ProjectCreate,
     ProjectDetailResponse,
@@ -112,6 +114,36 @@ async def get_project(
 # router, prefix /projects/{project_id}/rules) — see api/v1/router.py.
 
 
-@router.get("/{project_id}/reports")
-async def list_reports(project_id: uuid.UUID):
-    raise NotImplementedError
+@router.get("/{project_id}/reports", response_model=ReportListResponse)
+async def list_reports(
+    project_id: uuid.UUID, db: DbSession, user_id: CurrentUserId
+) -> ReportListResponse:
+    # Tenant guard: project must exist and be owned by the caller. A 404 (never
+    # 403) keeps foreign / missing project ids indistinguishable.
+    owned = await db.execute(
+        select(Project.id).where(Project.id == project_id, Project.owner_id == user_id)
+    )
+    if owned.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+
+    # Newest-first history. Join through the analysed version to its document so
+    # each row can show the manuscript title the report was run against.
+    stmt = (
+        select(AnalysisReport, Document.title)
+        .join(DocumentVersion, DocumentVersion.id == AnalysisReport.target_version_id)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .where(AnalysisReport.project_id == project_id)
+        .order_by(AnalysisReport.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+
+    items = [
+        ReportListItem(
+            report_id=report.id,
+            status=report.status,
+            target_document_title=title,
+            created_at=report.created_at,
+        )
+        for report, title in rows
+    ]
+    return ReportListResponse(items=items, total=len(items))

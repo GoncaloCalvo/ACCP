@@ -14,13 +14,13 @@ const INPUT_CLS =
 
 // ── NavBar ─────────────────────────────────────────────────────────────────────
 
-function NavBar({ email, onLogout }: { email: string; onLogout: () => void }) {
+function NavBar({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
   return (
     <nav className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/60 backdrop-blur-sm">
       <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between">
         <span className="text-sm font-semibold text-slate-100 tracking-tight">ACCP</span>
         <div className="flex items-center gap-4">
-          <span className="hidden sm:block text-xs text-slate-500">{email}</span>
+          <span className="hidden sm:block text-xs text-slate-400">{displayName}</span>
           <button
             type="button"
             onClick={onLogout}
@@ -309,7 +309,7 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-950">
-      <NavBar email={user?.sub ?? ''} onLogout={logout} />
+      <NavBar displayName={user?.name ?? user?.email ?? 'Account'} onLogout={logout} />
 
       <main className="max-w-7xl mx-auto px-6 py-10">
         {/* Section header */}

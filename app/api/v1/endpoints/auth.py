@@ -63,6 +63,10 @@ async def token(
         )
 
     return TokenResponse(
-        access_token=create_access_token(str(user.id)),
+        access_token=create_access_token(
+            str(user.id),
+            name=user.display_name,
+            email=user.email,
+        ),
         expires_in=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )

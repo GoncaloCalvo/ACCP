@@ -1,7 +1,9 @@
 export interface AuthTokenPayload {
-  sub:       string;
-  tenant_id: string;
-  exp:       number;
+  sub:        string;
+  exp:        number;
+  name?:      string;
+  email?:     string;
+  tenant_id?: string;
 }
 
 export interface AuthState {
