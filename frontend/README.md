@@ -1,73 +1,51 @@
-# React + TypeScript + Vite
+# ACCP Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Single-page web client for the **Automated Content Continuity Pipeline** — see the
+[project README](../README.md) for the full system overview, and the
+[Master Design Document](../ACCP_Master_Design_Document.md) for API contracts.
 
-Currently, two official plugins are available:
+It lets a user authenticate, manage projects, upload manuscripts, curate continuity rules,
+trigger analyses, and read the resulting conflict reports.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Stack
 
-## React Compiler
+- **Vite** + **React 19** + **TypeScript** (strict)
+- **react-router-dom** v7 (lazy-loaded routes, protected route gate)
+- **axios** (Bearer interceptor; 401 redirect / error normalization)
+- **Tailwind CSS** v3
+- Auth + active-project state via React Context (`src/context/`)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Prerequisites
 
-## Expanding the ESLint configuration
+The backend API must be reachable. Start it (and its Docker infra) per the
+[project README](../README.md), then run the dev server below — Vite proxies `/api`
+to `http://localhost:8000`.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Commands
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install        # install dependencies
+npm run dev        # Vite dev server with HMR → http://localhost:5173
+npm run build      # production build to dist/
+npm run preview    # preview the production build
+npx tsc -b --noEmit  # type-check only
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Configuration
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+The dev server proxies API calls to the backend and aliases import paths — see
+`vite.config.ts` (proxy + `@`, `@components`, `@contexts`, `@hooks`, `@services`, `@utils`).
+The API base URL is `http://localhost:8000/api/v1` (`src/api/client.ts`).
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Layout
+
+```
+src/
+├── api/          # axios instance + interceptors
+├── components/   # ProtectedRoute, workspace panels (rules, manuscripts, history)
+├── context/      # AuthContext, ProjectContext
+├── hooks/        # useReportPoller (2s analysis polling)
+├── pages/        # AuthPage, DashboardPage, WorkspacePage, ReportPage
+├── services/     # typed API wrappers (auth, project, rule, document, report)
+└── types/        # shared API/auth TypeScript types
 ```

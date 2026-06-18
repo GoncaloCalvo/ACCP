@@ -11,10 +11,10 @@ Long-form creative and enterprise projects — RPG world-bibles, multi-author kn
 ACCP solves this by combining three capabilities:
 
 - **Deterministic version control** for unstructured documents (PDF, DOCX, Markdown)
-- **Semantic memory** via 768-dimensional embeddings stored in ChromaDB, enabling similarity-based rule retrieval across the full rule corpus
+- **Semantic memory** via 3072-dimensional embeddings stored in ChromaDB, enabling similarity-based rule retrieval across the full rule corpus
 - **LLM-powered analysis** that compares new drafts against canonical project rules and returns structured JSON reports identifying conflicts, warnings, and suggestions — categorized by severity and conflict type
 
-A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and — on demand — runs the draft against the project's continuity rules through Gemini 2.0 Flash, returning a structured report with passage-level citations and suggested fixes.
+A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and — on demand — runs the draft against the project's continuity rules through a Gemini chat model (configurable via `GEMINI_LLM_MODEL`; default `gemini-2.5-flash-lite`), returning a structured report with passage-level citations and suggested fixes.
 
 ---
 
@@ -30,14 +30,14 @@ A document author uploads a new draft. The pipeline ingests it, extracts text, g
 | ORM | SQLAlchemy (async) | 2.x |
 | DB Migrations | Alembic | 1.13+ |
 | Vector Database | ChromaDB | 0.5+ |
-| LLM + Embeddings | google-generativeai (Gemini 2.0 Flash + text-embedding-004) | 0.8.3 |
+| LLM + Embeddings | google-generativeai — configurable Gemini chat model (default `gemini-2.5-flash-lite`) + `gemini-embedding-001` | 0.8.3 |
 | Text Extraction | pdfminer.six, python-docx | — |
 | Auth | python-jose (JWT) + passlib (bcrypt) | — |
 | Config | Pydantic BaseSettings | v2 |
 | Testing | pytest + pytest-asyncio + httpx | — |
 | Containerization | Docker + Docker Compose | — |
 
-Embedding vectors are 768-dimensional (text-embedding-004). ChromaDB infers this automatically — no manual dimension configuration required.
+Embedding vectors are 3072-dimensional (`gemini-embedding-001`, called via the v1 REST `embedContent` endpoint). ChromaDB infers this automatically from the first upsert — no manual dimension configuration required.
 
 ---
 
@@ -74,7 +74,7 @@ The core design principle is a strict separation between the synchronous HTTP la
 │  │  Celery Worker — process_document_version                        │    │
 │  │                                                                  │    │
 │  │  1. TextExtractionService    PDF / DOCX / MD → plaintext         │    │
-│  │  2. VectorizationService     text → 768-dim embeddings           │    │
+│  │  2. VectorizationService     text → 3072-dim embeddings          │    │
 │  │  3. ChromaDB upsert          chunk embeddings indexed by version │    │
 │  │  4. PostgreSQL update        status: PENDING → READY             │    │
 │  └──────────────────────────────────────────────────────────────────┘    │
@@ -85,7 +85,7 @@ The core design principle is a strict separation between the synchronous HTTP la
 │  │  1. Fetch draft text from PostgreSQL                             │    │
 │  │  2. Query ChromaDB: top-K semantically similar rules             │    │
 │  │  3. Augment with top-priority rules from PostgreSQL              │    │
-│  │  4. Build structured prompt → POST to Gemini 2.0 Flash           │    │
+│  │  4. Build structured prompt → POST to Gemini LLM                 │    │
 │  │  5. Parse JSON response → persist AnalysisReport                 │    │
 │  └──────────────────────────────────────────────────────────────────┘    │
 │                                                                          │
@@ -332,4 +332,11 @@ Async tests use `pytest-asyncio`. Integration tests require the Docker infrastru
 | `CHROMA_PORT` | ChromaDB HTTP port | `8001` |
 | `UPLOAD_BASE_DIR` | Root directory for raw file storage | `./uploads` |
 | `GOOGLE_API_KEY` | Gemini API key — covers both LLM and embeddings | *(required)* |
+| `GEMINI_LLM_MODEL` | Gemini chat model for analysis | `gemini-2.5-flash-lite` |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | Token lifetime in minutes | `60` |
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE) — © 2026 Gonçalo Calvo.

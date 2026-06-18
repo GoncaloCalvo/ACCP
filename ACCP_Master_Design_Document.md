@@ -1,6 +1,18 @@
 # Automated Content Continuity Pipeline (ACCP)
-## Master Design Document (MDD) — v1.2.0
+## Master Design Document (MDD) — v1.3.0
 **Status:** Authoritative Source of Truth | **Audience:** AI Coding Agents & Senior Engineers
+
+> **Changelog v1.3.0 (2026-06-18):**
+> - Documentation reconciliation with the shipped implementation:
+>   - **Embeddings:** `text-embedding-004` (768-dim) was retired by Google (2026-05-31); the pipeline
+>     now uses `gemini-embedding-001` (**3072-dim**), called via the v1 REST `embedContent` endpoint
+>     with `httpx` (not `genai.embed_content`, which was pinned to v1beta). ChromaDB auto-detects the
+>     dimension from the first upsert — do not set an explicit dim.
+>   - **LLM:** the analysis chat model is configurable via `GEMINI_LLM_MODEL` (code default
+>     `gemini-2.0-flash`; `.env.example` ships `gemini-2.5-flash-lite`, since `gemini-2.0-flash`
+>     reports `limit: 0` / no free-tier generate quota on the current key).
+>   - Code samples in Sections 5.3–5.4 remain the original design sketch; the prose notes below them
+>     describe the shipped REST/configurable-model behavior.
 
 > **Changelog v1.2.0 (2026-06-18):**
 > - Added `GET /projects/{project_id}/documents` (Section 4.2) — list a project's documents with
@@ -127,7 +139,7 @@ The **Automated Content Continuity Pipeline (ACCP)** solves this by providing:
 | **ORM** | SQLAlchemy | 2.x (async) | Native async support with `asyncpg` driver |
 | **DB Migrations** | Alembic | latest | Version-controlled schema migrations |
 | **Vector DB** | ChromaDB | 0.5+ | Embedded-first, no infra overhead; swap to Pinecone for cloud scale |
-| **LLM + Embeddings** | `google-generativeai` — Gemini 2.0 Flash + text-embedding-004 | 0.8.3 | Single free-tier API key covers both LLM and embeddings. 768-dim vectors. |
+| **LLM + Embeddings** | `google-generativeai` — configurable Gemini chat model (`GEMINI_LLM_MODEL`, default `gemini-2.5-flash-lite`) + `gemini-embedding-001` | 0.8.3 | Single free-tier API key covers both LLM and embeddings. 3072-dim vectors (see Changelog v1.3.0). |
 | **File Storage** | Local FS (dev) / MinIO S3-compatible (prod) | — | Abstracted behind `StorageService` interface |
 | **Text Extraction** | `pdfminer.six`, `python-docx`, native MD | — | No external service dependency |
 | **Auth** | JWT via `python-jose` + `passlib` | — | Stateless, enterprise-standard |
@@ -552,7 +564,7 @@ Response 202:
     "warnings": [],
     "suggestions": [],
     "rules_evaluated": 15,
-    "llm_model": "gemini-2.0-flash"
+    "llm_model": "gemini-2.5-flash-lite"
   }
 }
 ```
@@ -677,7 +689,10 @@ Response 202:
 ### 5.3 `VectorizationService`
 
 **File:** `app/services/vectorization_service.py`
-**Note:** Embeddings are 768-dim (text-embedding-004). ChromaDB handles this automatically — no manual dimension config required.
+**Note:** Embeddings are 3072-dim (`gemini-embedding-001`). The shipped `_embed_texts` / `_embed_query`
+call the v1 REST `embedContent` endpoint directly via `httpx` (the `genai.embed_content` samples below
+are the original design sketch — `genai` was pinned to v1beta, which no longer serves the model).
+ChromaDB auto-detects the dimension from the first upsert — no manual dimension config required.
 
 ---
 
@@ -770,7 +785,7 @@ def _embed_texts(texts: list[str]) -> list[list[float]]:
     embeddings = []
     for text in texts:
         result = genai.embed_content(
-            model="models/text-embedding-004",
+            model="models/gemini-embedding-001",  # shipped impl calls v1 REST via httpx
             content=text,
             task_type="retrieval_document"
         )
@@ -791,7 +806,7 @@ def _embed_texts(texts: list[str]) -> list[list[float]]:
 def _embed_query(query_text: str) -> list[float]:
     # task_type='retrieval_query' for query-side embeddings (asymmetric retrieval).
     result = genai.embed_content(
-        model="models/text-embedding-004",
+        model="models/gemini-embedding-001",  # shipped impl calls v1 REST via httpx
         content=query_text,
         task_type="retrieval_query"
     )
@@ -824,7 +839,7 @@ def _embed_query(query_text: str) -> list[float]:
 7. _invoke_llm(system, user) → (raw_response, prompt_tokens, completion_tokens, latency_ms)
 8. _parse_llm_response(raw_response) → report_payload dict
 9. UPDATE analysis_reports SET status='COMPLETE', report_payload=report_payload,
-     llm_model='gemini-2.0-flash', prompt_tokens=..., completion_tokens=...,
+     llm_model=settings.GEMINI_LLM_MODEL, prompt_tokens=..., completion_tokens=...,
      latency_ms=..., completed_at=NOW()
 10. Commit. On exception: SET status='FAILED', error_message=str(e).
 ```
@@ -845,7 +860,7 @@ import google.generativeai as genai
 def _invoke_llm(system_prompt: str, user_prompt: str):
     start = time.monotonic()
     model = genai.GenerativeModel(
-        model_name="gemini-2.0-flash",
+        model_name=settings.GEMINI_LLM_MODEL,  # default gemini-2.5-flash-lite (see config)
         system_instruction=system_prompt
     )
     response = model.generate_content(
@@ -972,7 +987,7 @@ def _build_analysis_prompt(
         )
     rules_block = "\n---\n".join(rules_block_lines)
 
-    # Gemini 2.0 Flash context window: 1M tokens. Cap at 60K chars (~15K tokens) for cost control.
+    # Gemini context window: ~1M tokens. Cap at 60K chars (~15K tokens) for cost control.
     truncated_doc = document_text[:60_000]
     truncation_note = ""
     if len(document_text) > 60_000:
@@ -1042,10 +1057,10 @@ def _parse_llm_response(raw_response: str) -> dict:
 
 ---
 
-### 6.5 Token Budget (Gemini 2.0 Flash)
+### 6.5 Token Budget (Gemini — default `gemini-2.5-flash-lite`)
 
 ```python
-# Gemini 2.0 Flash free tier: 15 RPM, 1M TPM, 1500 RPD
+# Gemini free tier (representative limits): 15 RPM, 1M TPM, 1500 RPD
 # Input:  system (~800t) + rules (~3,000t) + doc (~10,000t) ≈ 13,800 tokens
 # Output: analysis JSON ≈ 500–1,500 tokens
 # Free tier headroom: very comfortable for solo dev/testing
