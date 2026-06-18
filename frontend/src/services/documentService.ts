@@ -1,7 +1,19 @@
 import { axiosInstance } from './axiosInstance';
-import type { DocumentUploadResponse } from '../types/api';
+import type {
+  DocumentListItem,
+  DocumentListResponse,
+  DocumentUploadResponse,
+} from '../types/api';
 
 export const documentService = {
+  /** List a project's documents (with their latest version), newest first. */
+  async listForProject(projectId: string): Promise<DocumentListItem[]> {
+    const { data } = await axiosInstance.get<DocumentListResponse>(
+      `/projects/${projectId}/documents`,
+    );
+    return data.items;
+  },
+
   /**
    * Upload a manuscript file. The backend ingests asynchronously and returns
    * document_id + version_id immediately (202). Pass onProgress to drive a

@@ -1,6 +1,10 @@
 # Automated Content Continuity Pipeline (ACCP)
-## Master Design Document (MDD) — v1.1.0
+## Master Design Document (MDD) — v1.2.0
 **Status:** Authoritative Source of Truth | **Audience:** AI Coding Agents & Senior Engineers
+
+> **Changelog v1.2.0 (2026-06-18):**
+> - Added `GET /projects/{project_id}/documents` (Section 4.2) — list a project's documents with
+>   their latest version, so clients can persist the manuscript list and re-analyze prior uploads.
 
 > **Changelog v1.1.0 (2025-05-30):**
 > - Replaced `anthropic` + `openai` with `google-generativeai` (Gemini 2.0 Flash + text-embedding-004)
@@ -401,6 +405,29 @@ grant_type=password&username=dev@example.com&password=SecurePass123!
 ```json
 // Response 200
 { "id": "uuid", "name": "...", "document_count": 14, "active_rule_count": 87, "metadata": {} }
+```
+
+#### `GET /projects/{project_id}/documents`
+```json
+// Lists every document in the project with its latest (highest version_number)
+// version, newest document first. Owner-404 tenant guard (same policy as
+// /projects/{id}/rules and /projects/{id}/reports). Each document always has at
+// least one version (created atomically on first upload).
+// Response 200
+{
+  "items": [
+    {
+      "document_id": "uuid",
+      "title": "Chapter 7 Draft",
+      "document_type": "LORE",
+      "latest_version_id": "uuid",
+      "latest_version_number": 3,
+      "latest_version_status": "READY",
+      "created_at": "..."
+    }
+  ],
+  "total": 1
+}
 ```
 
 ---

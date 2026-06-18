@@ -1,8 +1,12 @@
 """
 Isolated integration tests for VectorizationService.
 
-ChromaDB and the Gemini API are fully mocked — no network calls required.
-The mock_genai fixture is provided by tests/conftest.py (768-dim stub).
+ChromaDB and the Gemini embedding API are fully mocked — no network calls required.
+
+Embeddings go through a direct ``httpx.post`` to the v1 REST endpoint for
+gemini-embedding-001 (3072-dim) — see the S8 decision in CLAUDE.md. The
+``mock_embed`` fixture patches that httpx call; the retired
+``genai.embed_content`` path is no longer exercised.
 """
 import uuid
 from unittest.mock import MagicMock, call, patch
@@ -10,6 +14,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from app.services.vectorization_service import SimilarRuleResult, VectorizationService
+
+EMBED_DIM = 3072  # gemini-embedding-001
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -30,7 +36,24 @@ def mock_chroma():
 
 
 @pytest.fixture
-def svc(mock_chroma, mock_genai) -> VectorizationService:
+def mock_embed():
+    """Patch httpx.post used by _embed_texts / _embed_query.
+
+    Returns a deterministic 3072-dim stub in the v1 REST response shape
+    ({"embedding": {"values": [...]}}), so no network call is made.
+    """
+    embedding = [0.01] * EMBED_DIM
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.json.return_value = {"embedding": {"values": embedding}}
+    post = MagicMock(return_value=resp)
+
+    with patch("app.services.vectorization_service.httpx.post", post):
+        yield {"post": post, "embedding": embedding}
+
+
+@pytest.fixture
+def svc(mock_chroma, mock_embed) -> VectorizationService:
     """A VectorizationService with all external I/O mocked."""
     return VectorizationService()
 
@@ -88,30 +111,30 @@ def test_chunk_text_no_overlap_exact_partition(svc: VectorizationService):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-def test_embed_texts_calls_genai_once_per_text(svc: VectorizationService, mock_genai):
+def test_embed_texts_calls_post_once_per_text(svc: VectorizationService, mock_embed):
     texts = ["alpha", "beta", "gamma"]
     svc._embed_texts(texts)
-    assert mock_genai["embed_content"].call_count == 3
+    assert mock_embed["post"].call_count == 3
 
 
 def test_embed_texts_uses_retrieval_document_task_type(
-    svc: VectorizationService, mock_genai
+    svc: VectorizationService, mock_embed
 ):
     svc._embed_texts(["some text"])
-    _, kwargs = mock_genai["embed_content"].call_args
-    assert kwargs["task_type"] == "retrieval_document"
+    _, kwargs = mock_embed["post"].call_args
+    assert kwargs["json"]["taskType"] == "RETRIEVAL_DOCUMENT"
 
 
-def test_embed_texts_returns_768_dim_vectors(svc: VectorizationService, mock_genai):
+def test_embed_texts_returns_3072_dim_vectors(svc: VectorizationService, mock_embed):
     results = svc._embed_texts(["hello", "world"])
     assert len(results) == 2
-    assert all(len(v) == 768 for v in results)
+    assert all(len(v) == EMBED_DIM for v in results)
 
 
-def test_embed_texts_uses_correct_model(svc: VectorizationService, mock_genai):
+def test_embed_texts_uses_correct_model(svc: VectorizationService, mock_embed):
     svc._embed_texts(["test"])
-    _, kwargs = mock_genai["embed_content"].call_args
-    assert kwargs["model"] == "models/text-embedding-004"
+    _, kwargs = mock_embed["post"].call_args
+    assert kwargs["json"]["model"] == "models/gemini-embedding-001"
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -120,18 +143,18 @@ def test_embed_texts_uses_correct_model(svc: VectorizationService, mock_genai):
 
 
 def test_embed_query_uses_retrieval_query_task_type(
-    svc: VectorizationService, mock_genai
+    svc: VectorizationService, mock_embed
 ):
     svc._embed_query("find me something")
-    _, kwargs = mock_genai["embed_content"].call_args
-    assert kwargs["task_type"] == "retrieval_query"
+    _, kwargs = mock_embed["post"].call_args
+    assert kwargs["json"]["taskType"] == "RETRIEVAL_QUERY"
 
 
-def test_embed_query_returns_single_768_dim_vector(
-    svc: VectorizationService, mock_genai
+def test_embed_query_returns_single_3072_dim_vector(
+    svc: VectorizationService, mock_embed
 ):
     result = svc._embed_query("query text")
-    assert len(result) == 768
+    assert len(result) == EMBED_DIM
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -193,7 +216,7 @@ def test_index_document_version_metadata_contains_ids(
 
 
 def test_index_document_version_large_text_batches_in_20s(
-    svc: VectorizationService, mock_chroma, mock_genai
+    svc: VectorizationService, mock_chroma, mock_embed
 ):
     vid = uuid.uuid4()
     did = uuid.uuid4()
@@ -203,7 +226,7 @@ def test_index_document_version_large_text_batches_in_20s(
     svc._chunk_text = lambda text, **kw: fake_chunks
 
     # Reset call count before the test
-    mock_genai["embed_content"].reset_mock()
+    mock_embed["post"].reset_mock()
     mock_chroma["collection"].upsert.reset_mock()
 
     svc.index_document_version(vid, did, "any text")
@@ -211,7 +234,7 @@ def test_index_document_version_large_text_batches_in_20s(
     # 45 chunks → 3 batches (20, 20, 5) → 3 upsert calls
     assert mock_chroma["collection"].upsert.call_count == 3
     # embed called once per chunk text
-    assert mock_genai["embed_content"].call_count == 45
+    assert mock_embed["post"].call_count == 45
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -331,15 +354,15 @@ def test_query_similar_rules_returns_correct_fields(
 
 
 def test_query_similar_rules_uses_retrieval_query_task_type(
-    svc: VectorizationService, mock_chroma, mock_genai
+    svc: VectorizationService, mock_chroma, mock_embed
 ):
     pid = uuid.uuid4()
     mock_chroma["collection"].query.return_value = {
         "documents": [[]], "metadatas": [[]], "distances": [[]]
     }
     svc.query_similar_rules(pid, "query text")
-    _, kwargs = mock_genai["embed_content"].call_args
-    assert kwargs["task_type"] == "retrieval_query"
+    _, kwargs = mock_embed["post"].call_args
+    assert kwargs["json"]["taskType"] == "RETRIEVAL_QUERY"
 
 
 def test_query_similar_rules_passes_filter_to_chroma(

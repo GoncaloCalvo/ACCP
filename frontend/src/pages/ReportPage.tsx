@@ -252,7 +252,7 @@ export default function ReportPage() {
       {project_id && report_id && <ReportNav projectId={project_id} reportId={report_id} />}
 
       <main className="flex-1 max-w-4xl mx-auto w-full px-6 py-10">
-        {(status === null || status === 'PENDING') && <ReportPending />}
+        {(status === null || status === 'PENDING' || status === 'RUNNING') && <ReportPending />}
         {status === 'FAILED' && <ReportFailed error={error} projectId={project_id ?? ''} />}
         {status === 'COMPLETE' && report && <ConflictBoard report={report} />}
       </main>

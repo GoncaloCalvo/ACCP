@@ -6,11 +6,39 @@ Covers:
                                   project-not-found, unsupported MIME type
 """
 import uuid
+from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
 
+from app.api.v1.endpoints import documents as documents_module
+
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(autouse=True)
+def mock_document_vectorization():
+    """Stub the ChromaDB collection-delete hook so DELETE tests never touch the
+    network. Function-scoped + autouse keeps dispatch assertions exact."""
+    with patch.object(
+        documents_module._vectorization_svc,
+        "delete_document_version_index",
+        return_value=None,
+    ) as m:
+        yield m
+
+
+async def _upload(
+    client: AsyncClient, headers: dict, project_id: str, title: str = "Doc"
+) -> dict:
+    resp = await client.post(
+        "/api/v1/documents/upload",
+        headers=headers,
+        data={"project_id": project_id, "title": title, "document_type": "LORE"},
+        files={"file": ("sample.txt", b"Dragons are extinct.", "text/plain")},
+    )
+    assert resp.status_code == 202, resp.text
+    return resp.json()
 
 # ── Shared multipart helpers ──────────────────────────────────────────────────
 
@@ -231,3 +259,285 @@ class TestDocumentUpload:
         # Assert
         assert resp.status_code == 202
         assert resp.json()["status"] == "PENDING"
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# GET /api/v1/documents/{document_id}
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestGetDocument:
+    async def test_unauthenticated_returns_401(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"])
+        resp = await async_client.get(f"/api/v1/documents/{uploaded['document_id']}")
+        assert resp.status_code == 401
+
+    async def test_get_metadata_returns_200(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"], "Lore")
+
+        resp = await async_client.get(
+            f"/api/v1/documents/{uploaded['document_id']}", headers=auth_headers
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["id"] == uploaded["document_id"]
+        assert data["project_id"] == alice_project["id"]
+        assert data["title"] == "Lore"
+        assert data["document_type"] == "LORE"
+        # Celery is mocked, so the version never reaches READY and
+        # current_version_id is never set → current_version_number is null.
+        assert data["current_version_number"] is None
+
+    async def test_nonexistent_document_returns_404(
+        self, async_client: AsyncClient, auth_headers: dict
+    ):
+        resp = await async_client.get(
+            f"/api/v1/documents/{uuid.uuid4()}", headers=auth_headers
+        )
+        assert resp.status_code == 404
+
+    async def test_other_users_document_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        auth_headers_bob: dict,
+        alice_project: dict,
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"])
+
+        # Bob may not read Alice's document — indistinguishable from missing.
+        resp = await async_client.get(
+            f"/api/v1/documents/{uploaded['document_id']}", headers=auth_headers_bob
+        )
+        assert resp.status_code == 404
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# GET /api/v1/documents/{document_id}/history
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestDocumentHistory:
+    async def test_history_lists_versions_newest_first(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        first = await _upload(async_client, auth_headers, alice_project["id"], "Versioned")
+        document_id = first["document_id"]
+
+        # Second version under the same document.
+        await async_client.post(
+            "/api/v1/documents/upload",
+            headers=auth_headers,
+            data={
+                "project_id": alice_project["id"],
+                "title": "Versioned",
+                "document_type": "LORE",
+                "document_id": document_id,
+            },
+            files={"file": ("v2.txt", b"Updated lore.", "text/plain")},
+        )
+
+        resp = await async_client.get(
+            f"/api/v1/documents/{document_id}/history", headers=auth_headers
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["document_id"] == document_id
+        numbers = [v["version_number"] for v in data["versions"]]
+        assert numbers == [2, 1]
+        assert {"version_id", "file_name", "status", "created_at"} <= data["versions"][0].keys()
+
+    async def test_history_other_user_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        auth_headers_bob: dict,
+        alice_project: dict,
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"])
+        resp = await async_client.get(
+            f"/api/v1/documents/{uploaded['document_id']}/history",
+            headers=auth_headers_bob,
+        )
+        assert resp.status_code == 404
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# GET /api/v1/documents/{document_id}/versions/{version_id}/text
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestVersionText:
+    async def test_text_returns_200(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"])
+
+        resp = await async_client.get(
+            f"/api/v1/documents/{uploaded['document_id']}"
+            f"/versions/{uploaded['version_id']}/text",
+            headers=auth_headers,
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["version_id"] == uploaded["version_id"]
+        assert data["version_number"] == 1
+        # Extraction (Celery) is mocked, so text is still null and the count is 0.
+        assert data["extracted_text"] is None
+        assert data["character_count"] == 0
+
+    async def test_version_from_other_document_returns_404(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        doc_a = await _upload(async_client, auth_headers, alice_project["id"], "A")
+        doc_b = await _upload(async_client, auth_headers, alice_project["id"], "B")
+
+        # A's version id under B's document path → 404 (version/document mismatch).
+        resp = await async_client.get(
+            f"/api/v1/documents/{doc_b['document_id']}"
+            f"/versions/{doc_a['version_id']}/text",
+            headers=auth_headers,
+        )
+        assert resp.status_code == 404
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# DELETE /api/v1/documents/{document_id}
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestDeleteDocument:
+    async def test_delete_returns_204_and_cascades(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        mock_document_vectorization,
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"])
+        document_id = uploaded["document_id"]
+
+        resp = await async_client.delete(
+            f"/api/v1/documents/{document_id}", headers=auth_headers
+        )
+        assert resp.status_code == 204
+
+        # The document is gone.
+        follow = await async_client.get(
+            f"/api/v1/documents/{document_id}", headers=auth_headers
+        )
+        assert follow.status_code == 404
+
+        # The version's ChromaDB collection was purged exactly once.
+        mock_document_vectorization.assert_called_once()
+
+    async def test_delete_other_user_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        auth_headers_bob: dict,
+        alice_project: dict,
+    ):
+        uploaded = await _upload(async_client, auth_headers, alice_project["id"])
+        resp = await async_client.delete(
+            f"/api/v1/documents/{uploaded['document_id']}", headers=auth_headers_bob
+        )
+        assert resp.status_code == 404
+
+    async def test_delete_nonexistent_returns_404(
+        self, async_client: AsyncClient, auth_headers: dict
+    ):
+        resp = await async_client.delete(
+            f"/api/v1/documents/{uuid.uuid4()}", headers=auth_headers
+        )
+        assert resp.status_code == 404
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# GET /api/v1/projects/{project_id}/documents
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestListProjectDocuments:
+    async def test_unauthenticated_returns_401(
+        self, async_client: AsyncClient, alice_project: dict
+    ):
+        resp = await async_client.get(
+            f"/api/v1/projects/{alice_project['id']}/documents"
+        )
+        assert resp.status_code == 401
+
+    async def test_empty_project_returns_empty_list(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        resp = await async_client.get(
+            f"/api/v1/projects/{alice_project['id']}/documents", headers=auth_headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data == {"items": [], "total": 0}
+
+    async def test_lists_documents_with_latest_version(
+        self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
+    ):
+        first = await _upload(async_client, auth_headers, alice_project["id"], "Doc One")
+        document_id = first["document_id"]
+
+        # Second version of the same document → latest_version_number should be 2.
+        await async_client.post(
+            "/api/v1/documents/upload",
+            headers=auth_headers,
+            data={
+                "project_id": alice_project["id"],
+                "title": "Doc One",
+                "document_type": "LORE",
+                "document_id": document_id,
+            },
+            files={"file": ("v2.txt", b"Newer content.", "text/plain")},
+        )
+        # A second, distinct document.
+        await _upload(async_client, auth_headers, alice_project["id"], "Doc Two")
+
+        resp = await async_client.get(
+            f"/api/v1/projects/{alice_project['id']}/documents", headers=auth_headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 2
+
+        by_id = {item["document_id"]: item for item in data["items"]}
+        assert by_id[document_id]["latest_version_number"] == 2
+        assert by_id[document_id]["title"] == "Doc One"
+        assert {
+            "latest_version_id",
+            "latest_version_status",
+            "document_type",
+            "created_at",
+        } <= by_id[document_id].keys()
+
+    async def test_other_users_project_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers_bob: dict,
+        alice_project: dict,
+    ):
+        resp = await async_client.get(
+            f"/api/v1/projects/{alice_project['id']}/documents",
+            headers=auth_headers_bob,
+        )
+        assert resp.status_code == 404
+
+    async def test_nonexistent_project_returns_404(
+        self, async_client: AsyncClient, auth_headers: dict
+    ):
+        resp = await async_client.get(
+            f"/api/v1/projects/{uuid.uuid4()}/documents", headers=auth_headers
+        )
+        assert resp.status_code == 404

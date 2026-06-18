@@ -94,6 +94,22 @@ class VectorizationService:
         )
         return chunk_id
 
+    def delete_document_version_index(
+        self, document_id: uuid.UUID, version_id: uuid.UUID
+    ) -> None:
+        """Drop the ChromaDB collection holding a version's chunk embeddings.
+
+        Best-effort: a version that never finished vectorizing (or whose
+        collection was already removed) has no collection to delete, and ChromaDB
+        raises in that case — we swallow it so document deletion is idempotent and
+        never blocked by vector-store state.
+        """
+        collection_name = f"doc_{document_id}__v_{version_id}"
+        try:
+            self._client.delete_collection(collection_name)
+        except Exception:
+            pass
+
     def query_similar_rules(
         self,
         project_id: uuid.UUID,

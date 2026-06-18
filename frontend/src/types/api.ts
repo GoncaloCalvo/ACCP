@@ -41,6 +41,23 @@ export interface DocumentUploadResponse {
   status: string;
 }
 
+/** One row of GET /projects/:id/documents — the persisted manuscript list. */
+export interface DocumentListItem {
+  document_id: string;
+  title: string;
+  document_type: string;
+  latest_version_id: string;
+  latest_version_number: number;
+  latest_version_status: string;
+  created_at: string;
+}
+
+/** Returned by GET /projects/:id/documents */
+export interface DocumentListResponse {
+  items: DocumentListItem[];
+  total: number;
+}
+
 // ── Rules ─────────────────────────────────────────────────────────────────────
 
 export interface Rule {
@@ -112,7 +129,8 @@ export interface AnalysisSubmitResponse {
 /** Returned by GET /analyze/:report_id */
 export interface Report {
   report_id: string;
-  status: 'PENDING' | 'COMPLETE' | 'FAILED';
+  // DB state machine: PENDING → RUNNING → COMPLETE | FAILED
+  status: 'PENDING' | 'RUNNING' | 'COMPLETE' | 'FAILED';
   report?: ReportPayload;
   created_at: string;
   completed_at?: string;

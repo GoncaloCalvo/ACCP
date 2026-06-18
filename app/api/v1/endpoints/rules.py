@@ -182,10 +182,15 @@ async def get_rule(
     return rule
 
 
-# ── PUT /projects/{project_id}/rules/{rule_id} ────────────────────────────────
+# ── PUT|PATCH /projects/{project_id}/rules/{rule_id} ──────────────────────────
+# Both verbs map to the same partial-update handler: PATCH is the contract in the
+# MDD (§4.4) and README; PUT is what the SPA's ruleService.update already calls.
+# The body is partial (model_dump(exclude_unset)) so the semantics match PATCH
+# regardless of which verb the client uses.
 
 
 @router.put("/{rule_id}", response_model=RuleResponse)
+@router.patch("/{rule_id}", response_model=RuleResponse)
 async def update_rule(
     project_id: uuid.UUID,
     rule_id: uuid.UUID,

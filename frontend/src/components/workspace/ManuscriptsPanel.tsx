@@ -1,11 +1,30 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { documentService } from '@services/documentService';
 import { reportService } from '@services/reportService';
 import { AnalysisHistoryPanel } from '@components/workspace/AnalysisHistoryPanel';
-import type { AnalysisRequest, DocumentUploadResponse } from '@/types/api';
+import type { AnalysisRequest, DocumentListItem } from '@/types/api';
 
-type UploadedDoc = DocumentUploadResponse & { filename: string; uploaded_at: string };
+/** Display shape backing each manuscript row — sourced from the persisted list. */
+interface DisplayDoc {
+  document_id: string;
+  version_id: string;
+  version_number: number;
+  title: string;
+  status: string;
+  created_at: string;
+}
+
+function toDisplayDoc(item: DocumentListItem): DisplayDoc {
+  return {
+    document_id: item.document_id,
+    version_id: item.latest_version_id,
+    version_number: item.latest_version_number,
+    title: item.title,
+    status: item.latest_version_status,
+    created_at: item.created_at,
+  };
+}
 
 const ACCEPTED_EXTENSIONS = ['.txt', '.md', '.docx'];
 
@@ -16,10 +35,30 @@ function isAccepted(file: File): boolean {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
   });
+}
+
+// ── Status badge ───────────────────────────────────────────────────────────────
+
+const DOC_STATUS_CLS: Record<string, string> = {
+  READY: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+  FAILED: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
+};
+
+function DocStatusBadge({ status }: { status: string }) {
+  const cls = DOC_STATUS_CLS[status] ?? 'bg-violet-500/10 text-violet-400 border-violet-500/30';
+  return (
+    <span
+      className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border shrink-0 ${cls}`}
+    >
+      {status}
+    </span>
+  );
 }
 
 // ── UploadProgress ─────────────────────────────────────────────────────────────
@@ -45,22 +84,27 @@ function DocumentRow({
   isGenerating,
   onGenerateReport,
 }: {
-  doc: UploadedDoc;
+  doc: DisplayDoc;
   isGenerating: boolean;
   onGenerateReport: () => void;
 }) {
+  const analyzable = doc.status === 'READY';
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl px-5 py-4 flex items-center justify-between gap-4 hover:border-slate-700 transition-colors">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-100 truncate">{doc.filename}</p>
+        <div className="flex items-center gap-2 min-w-0">
+          <p className="text-sm font-medium text-slate-100 truncate">{doc.title}</p>
+          <DocStatusBadge status={doc.status} />
+        </div>
         <p className="text-xs text-slate-500 mt-0.5">
-          Uploaded at {formatTime(doc.uploaded_at)} · v{doc.version_number}
+          {formatTime(doc.created_at)} · v{doc.version_number}
         </p>
       </div>
       <button
         type="button"
         onClick={onGenerateReport}
-        disabled={isGenerating}
+        disabled={isGenerating || !analyzable}
+        title={analyzable ? undefined : 'Available once processing completes'}
         className="shrink-0 bg-violet-600/10 hover:bg-violet-600/20 text-violet-400 border border-violet-600/20 text-xs font-medium px-3 py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
       >
         {isGenerating ? 'Starting…' : 'Analyze Continuity →'}
@@ -72,7 +116,8 @@ function DocumentRow({
 // ── ManuscriptsPanel ───────────────────────────────────────────────────────────
 
 export function ManuscriptsPanel({ projectId }: { projectId: string }) {
-  const [docs, setDocs] = useState<UploadedDoc[]>([]);
+  const [docs, setDocs] = useState<DisplayDoc[]>([]);
+  const [loadingDocs, setLoadingDocs] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -82,6 +127,22 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
   const dragCounter = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+
+  const loadDocuments = useCallback(async () => {
+    try {
+      const items = await documentService.listForProject(projectId);
+      setDocs(items.map(toDisplayDoc));
+    } catch {
+      // Keep whatever is on screen; the upload path surfaces its own errors.
+    } finally {
+      setLoadingDocs(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    setLoadingDocs(true);
+    void loadDocuments();
+  }, [loadDocuments]);
 
   const handleUpload = async (file: File) => {
     if (!isAccepted(file)) {
@@ -93,19 +154,11 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
     setUploadError(null);
     try {
       const title = file.name.replace(/\.[^.]+$/, '');
-      const result = await documentService.upload(
-        projectId,
-        title,
-        'LORE',
-        file,
-        (pct) => setUploadPct(pct),
+      await documentService.upload(projectId, title, 'LORE', file, (pct) =>
+        setUploadPct(pct),
       );
-      const doc: UploadedDoc = {
-        ...result,
-        filename: file.name,
-        uploaded_at: new Date().toISOString(),
-      };
-      setDocs((prev) => [doc, ...prev]);
+      // Refetch so the new document persists across reloads and reflects server state.
+      await loadDocuments();
     } catch (err: unknown) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
     } finally {
@@ -144,7 +197,7 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
     e.target.value = '';
   };
 
-  const handleGenerateReport = async (doc: UploadedDoc) => {
+  const handleGenerateReport = async (doc: DisplayDoc) => {
     setGeneratingId(doc.document_id);
     try {
       const payload: AnalysisRequest = {
@@ -253,14 +306,21 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
 
       {/* Document list */}
       <div className="space-y-3">
-        {docs.length === 0 ? (
+        {loadingDocs ? (
+          Array.from({ length: 2 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-[68px] bg-slate-900 border border-slate-800 rounded-xl animate-pulse"
+            />
+          ))
+        ) : docs.length === 0 ? (
           <p className="text-sm text-slate-500 text-center pt-8">
             No manuscripts uploaded yet.
           </p>
         ) : (
           docs.map((doc) => (
             <DocumentRow
-              key={doc.version_id}
+              key={doc.document_id}
               doc={doc}
               isGenerating={generatingId === doc.document_id}
               onGenerateReport={() => void handleGenerateReport(doc)}

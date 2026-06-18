@@ -295,9 +295,10 @@ All endpoints are versioned under `/api/v1`. Full interactive documentation is s
 | `POST` | `/projects` | Create project |
 | `GET` | `/projects` | List user's projects (paginated) |
 | `GET` | `/projects/{id}` | Project detail with rule and document counts |
+| `GET` | `/projects/{id}/documents` | List project's documents with their latest version |
 | `POST` | `/projects/{id}/rules` | Add a continuity rule |
 | `GET` | `/projects/{id}/rules` | List rules — filterable by type and active state |
-| `PATCH` | `/projects/{id}/rules/{rule_id}` | Update rule priority or active state |
+| `PUT` / `PATCH` | `/projects/{id}/rules/{rule_id}` | Update rule (partial; priority, active state, text, type) |
 | `POST` | `/documents/upload` | Upload new document or new version of existing |
 | `GET` | `/documents/{id}` | Document metadata and current version |
 | `GET` | `/documents/{id}/history` | All versions with processing status |

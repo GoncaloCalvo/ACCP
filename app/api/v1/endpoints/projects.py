@@ -11,6 +11,7 @@ from app.db.models.document import Document
 from app.db.models.document_version import DocumentVersion
 from app.db.models.project import Project
 from app.schemas.analysis import ReportListItem, ReportListResponse
+from app.schemas.document import DocumentListItem, DocumentListResponse
 from app.schemas.project import (
     ProjectCreate,
     ProjectDetailResponse,
@@ -112,6 +113,57 @@ async def get_project(
 
 # Continuity-rule CRUD now lives in app/api/v1/endpoints/rules.py (its own
 # router, prefix /projects/{project_id}/rules) — see api/v1/router.py.
+
+
+@router.get("/{project_id}/documents", response_model=DocumentListResponse)
+async def list_documents(
+    project_id: uuid.UUID, db: DbSession, user_id: CurrentUserId
+) -> DocumentListResponse:
+    # Same owner-404 tenant guard as list_reports: missing project and
+    # foreign-tenant project are indistinguishable (never 403).
+    owned = await db.execute(
+        select(Project.id).where(Project.id == project_id, Project.owner_id == user_id)
+    )
+    if owned.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+
+    # Resolve each document's latest (highest version_number) version. A document
+    # always has ≥1 version (created atomically with its first upload), so the
+    # inner joins never drop a document.
+    latest_subq = (
+        select(
+            DocumentVersion.document_id.label("document_id"),
+            func.max(DocumentVersion.version_number).label("max_vn"),
+        )
+        .group_by(DocumentVersion.document_id)
+        .subquery()
+    )
+    stmt = (
+        select(Document, DocumentVersion)
+        .join(latest_subq, latest_subq.c.document_id == Document.id)
+        .join(
+            DocumentVersion,
+            (DocumentVersion.document_id == Document.id)
+            & (DocumentVersion.version_number == latest_subq.c.max_vn),
+        )
+        .where(Document.project_id == project_id)
+        .order_by(Document.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+
+    items = [
+        DocumentListItem(
+            document_id=doc.id,
+            title=doc.title,
+            document_type=doc.document_type,
+            latest_version_id=ver.id,
+            latest_version_number=ver.version_number,
+            latest_version_status=ver.status,
+            created_at=doc.created_at,
+        )
+        for doc, ver in rows
+    ]
+    return DocumentListResponse(items=items, total=len(items))
 
 
 @router.get("/{project_id}/reports", response_model=ReportListResponse)

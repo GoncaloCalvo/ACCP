@@ -43,3 +43,18 @@ class DocumentTextResponse(BaseModel):
     version_number: int
     extracted_text: Optional[str]
     character_count: int
+
+
+class DocumentListItem(BaseModel):
+    document_id: uuid.UUID
+    title: str
+    document_type: str
+    latest_version_id: uuid.UUID
+    latest_version_number: int
+    latest_version_status: str
+    created_at: datetime
+
+
+class DocumentListResponse(BaseModel):
+    items: list[DocumentListItem]
+    total: int
