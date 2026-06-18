@@ -1,5 +1,7 @@
 # Automated Content Continuity Pipeline (ACCP)
 
+> Async FastAPI pipeline that detects continuity drift in versioned documents using vector search + LLM analysis (Gemini, ChromaDB, Celery).
+
 A production-grade backend pipeline that detects continuity drift in versioned design documents using semantic vector search and LLM-powered conflict analysis. Built to demonstrate async pipeline architecture, vector retrieval, and LLM orchestration at scale.
 
 ---
