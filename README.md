@@ -8,7 +8,7 @@ A production-grade backend pipeline that detects continuity drift in versioned d
 
 ## The Problem
 
-Long-form creative and enterprise projects — RPG world-bibles, multi-author knowledge bases, game design documents — accumulate **continuity drift** silently: contradictions, retconned rules, and orphaned references that no individual reviewer can catch at scale.
+Long-form creative and enterprise projects (RPG world-bibles, multi-author knowledge bases, game design documents) accumulate **continuity drift** silently: contradictions, retconned rules, and orphaned references that no individual reviewer can catch at scale.
 
 ACCP solves this by combining three capabilities:
 
@@ -16,7 +16,7 @@ ACCP solves this by combining three capabilities:
 - **Semantic memory** via 3072-dimensional embeddings stored in ChromaDB, enabling similarity-based rule retrieval across the full rule corpus
 - **LLM-powered analysis** that compares new drafts against canonical project rules and returns structured JSON reports identifying conflicts, warnings, and suggestions — categorized by severity and conflict type
 
-A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and — on demand — runs the draft against the project's continuity rules through a Gemini chat model (configurable via `GEMINI_LLM_MODEL`; default `gemini-2.5-flash-lite`), returning a structured report with passage-level citations and suggested fixes.
+A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and, on demand, runs the draft against the project's continuity rules through a Gemini chat model (configurable via `GEMINI_LLM_MODEL`; default `gemini-2.5-flash-lite`), returning a structured report with passage-level citations and suggested fixes.
 
 ---
 
