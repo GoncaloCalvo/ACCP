@@ -108,6 +108,42 @@ class TestRegister:
         # Assert
         assert resp.status_code == 422
 
+    async def test_malformed_email_returns_422(self, async_client: AsyncClient):
+        resp = await async_client.post(
+            "/api/v1/auth/register",
+            json={"email": "not-an-email", "password": "Password1!"},
+        )
+        assert resp.status_code == 422
+
+    async def test_password_over_72_bytes_returns_422_not_500(
+        self, async_client: AsyncClient
+    ):
+        """bcrypt raises above 72 bytes; that used to escape as a 500."""
+        resp = await async_client.post(
+            "/api/v1/auth/register",
+            json={"email": "long@example.com", "password": "a" * 73},
+        )
+        assert resp.status_code == 422
+
+    async def test_password_limit_is_bytes_not_characters(
+        self, async_client: AsyncClient
+    ):
+        # 30 chars × 3 bytes = 90 bytes: under a char limit, over the byte limit.
+        resp = await async_client.post(
+            "/api/v1/auth/register",
+            json={"email": "cjk@example.com", "password": "密" * 30},
+        )
+        assert resp.status_code == 422
+
+    async def test_password_of_exactly_72_bytes_is_accepted(
+        self, async_client: AsyncClient
+    ):
+        resp = await async_client.post(
+            "/api/v1/auth/register",
+            json={"email": "edge@example.com", "password": "a" * 72},
+        )
+        assert resp.status_code == 201
+
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # POST /api/v1/auth/token

@@ -13,7 +13,11 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from app.services.vectorization_service import SimilarRuleResult, VectorizationService
+from app.services.vectorization_service import (
+    CHROMA_MAX_COLLECTION_NAME_CHARS,
+    SimilarRuleResult,
+    VectorizationService,
+)
 
 EMBED_DIM = 3072  # gemini-embedding-001
 
@@ -162,24 +166,56 @@ def test_embed_query_returns_single_3072_dim_vector(
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-def test_index_document_version_returns_correct_collection_name(
+def test_version_collection_name_fits_chroma_limit():
+    """Asserts the PROPERTY, not a literal: the previous tests pinned the exact
+    80-char string and so locked the defect in. A UUID's str() is always 36
+    chars, so this one check covers every possible input."""
+    name = VectorizationService.version_collection_name(uuid.uuid4())
+    assert 3 <= len(name) <= CHROMA_MAX_COLLECTION_NAME_CHARS
+
+
+def test_index_document_version_returns_the_shared_collection_name(
     svc: VectorizationService, mock_chroma
 ):
     vid = uuid.uuid4()
-    did = uuid.uuid4()
-    name = svc.index_document_version(vid, did, "some text")
-    assert name == f"doc_{did}__v_{vid}"
+    name = svc.index_document_version(vid, uuid.uuid4(), "some text")
+    assert name == VectorizationService.version_collection_name(vid)
+    mock_chroma["client"].get_or_create_collection.assert_called_once_with(name)
 
 
-def test_index_document_version_creates_collection_with_correct_name(
+def test_delete_document_version_index_targets_the_indexed_collection(
     svc: VectorizationService, mock_chroma
 ):
+    """Index and delete must agree on the name, or delete orphans the collection."""
     vid = uuid.uuid4()
-    did = uuid.uuid4()
-    svc.index_document_version(vid, did, "some text")
-    mock_chroma["client"].get_or_create_collection.assert_called_once_with(
-        f"doc_{did}__v_{vid}"
+    indexed = svc.index_document_version(vid, uuid.uuid4(), "some text")
+    svc.delete_document_version_index(vid)
+    mock_chroma["client"].delete_collection.assert_called_once_with(indexed)
+
+
+def test_delete_document_version_index_swallows_errors(
+    svc: VectorizationService, mock_chroma
+):
+    mock_chroma["client"].delete_collection.side_effect = Exception("no such collection")
+    svc.delete_document_version_index(uuid.uuid4())   # must not raise
+
+
+def test_delete_continuity_rule_index_deletes_chunk_from_project_collection(
+    svc: VectorizationService, mock_chroma
+):
+    pid = uuid.uuid4()
+    svc.delete_continuity_rule_index(pid, "rule_abc")
+    mock_chroma["client"].get_collection.assert_called_once_with(f"rules_{pid}")
+    mock_chroma["client"].get_collection.return_value.delete.assert_called_once_with(
+        ids=["rule_abc"]
     )
+
+
+def test_delete_continuity_rule_index_swallows_errors(
+    svc: VectorizationService, mock_chroma
+):
+    mock_chroma["client"].get_collection.side_effect = Exception("collection missing")
+    svc.delete_continuity_rule_index(uuid.uuid4(), "rule_abc")   # must not raise
 
 
 def test_index_document_version_upserts_chunks(

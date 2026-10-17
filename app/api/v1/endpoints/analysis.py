@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from app.core.dependencies import CurrentUserId, DbSession
@@ -8,41 +8,19 @@ from app.db.models.continuity_rule import AnalysisReport
 from app.db.models.document import Document
 from app.db.models.document_version import DocumentVersion
 from app.db.models.project import Project
-from app.db.session import AsyncSessionLocal
 from app.schemas.analysis import (
     AnalysisReportResponse,
     AnalysisRequest,
     AnalysisSubmitResponse,
 )
-from app.services.continuity_analysis_service import ContinuityAnalysisService
+from app.tasks.celery_app import run_continuity_analysis
 
 router = APIRouter(prefix="/analyze", tags=["analysis"])
-
-_analysis_svc = ContinuityAnalysisService()
-
-
-async def _run_analysis_background(
-    report_id: uuid.UUID,
-    project_id: uuid.UUID,
-    version_id: uuid.UUID,
-    top_k: int,
-    analysis_mode: str,
-) -> None:
-    async with AsyncSessionLocal() as db:
-        await _analysis_svc.run_analysis(
-            report_id=report_id,
-            project_id=project_id,
-            version_id=version_id,
-            top_k=top_k,
-            analysis_mode=analysis_mode,
-            db=db,
-        )
 
 
 @router.post("", response_model=AnalysisSubmitResponse, status_code=202)
 async def submit_analysis(
     payload: AnalysisRequest,
-    background_tasks: BackgroundTasks,
     db: DbSession,
     user_id: CurrentUserId,
 ) -> AnalysisSubmitResponse:
@@ -86,13 +64,17 @@ async def submit_analysis(
         status="PENDING",
     )
     db.add(report)
+    # Commit BEFORE enqueue: the worker can pick the task up immediately, and an
+    # uncommitted row would be invisible to it.
     await db.commit()
 
-    background_tasks.add_task(
-        _run_analysis_background,
-        report_id=report.id,
-        project_id=payload.project_id,
-        version_id=payload.version_id,
+    # The analysis blocks on embeddings + Gemini for seconds; it runs in the
+    # Celery worker so the API event loop is never stalled, and the job survives
+    # an API restart and gets retries.
+    run_continuity_analysis.delay(
+        report_id=str(report.id),
+        project_id=str(payload.project_id),
+        version_id=str(payload.version_id),
         top_k=payload.top_k_rules,
         analysis_mode=payload.analysis_mode,
     )

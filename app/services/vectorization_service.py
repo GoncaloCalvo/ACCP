@@ -3,11 +3,13 @@ from dataclasses import dataclass
 from typing import Optional
 
 import chromadb
-import google.generativeai as genai
 import httpx
 import tiktoken
 
 from app.core.config import settings
+
+# ChromaDB rejects collection names longer than this (hard server-side limit).
+CHROMA_MAX_COLLECTION_NAME_CHARS = 63
 
 
 @dataclass
@@ -21,7 +23,6 @@ class SimilarRuleResult:
 
 class VectorizationService:
     def __init__(self) -> None:
-        genai.configure(api_key=settings.GOOGLE_API_KEY)
         # Deferred: HttpClient connects on first use, not at import/instantiation time.
         # This keeps the class safe to construct in test environments where ChromaDB
         # is not running (e.g., pytest collection, offline unit tests).
@@ -38,10 +39,21 @@ class VectorizationService:
 
     # ── Public interface ──────────────────────────────────────────────────────
 
+    @staticmethod
+    def version_collection_name(version_id: uuid.UUID) -> str:
+        """The ONE place a version's collection name is built (index + delete).
+
+        f"doc_{version_id}" is 40 chars. The previous
+        f"doc_{document_id}__v_{version_id}" was 80 — over ChromaDB's 63-char
+        limit for every input, so no document version ever indexed. version_id
+        is a PK and unique on its own; document_id lives in each chunk's metadata.
+        """
+        return f"doc_{version_id}"
+
     def index_document_version(
         self, version_id: uuid.UUID, document_id: uuid.UUID, text: str
     ) -> str:
-        collection_name = f"doc_{document_id}__v_{version_id}"
+        collection_name = self.version_collection_name(version_id)
         collection = self._client.get_or_create_collection(collection_name)
         chunks = self._chunk_text(text)
 
@@ -94,9 +106,7 @@ class VectorizationService:
         )
         return chunk_id
 
-    def delete_document_version_index(
-        self, document_id: uuid.UUID, version_id: uuid.UUID
-    ) -> None:
+    def delete_document_version_index(self, version_id: uuid.UUID) -> None:
         """Drop the ChromaDB collection holding a version's chunk embeddings.
 
         Best-effort: a version that never finished vectorizing (or whose
@@ -104,9 +114,24 @@ class VectorizationService:
         raises in that case — we swallow it so document deletion is idempotent and
         never blocked by vector-store state.
         """
-        collection_name = f"doc_{document_id}__v_{version_id}"
         try:
-            self._client.delete_collection(collection_name)
+            self._client.delete_collection(self.version_collection_name(version_id))
+        except Exception:
+            pass
+
+    def delete_continuity_rule_index(
+        self, project_id: uuid.UUID, chunk_id: str
+    ) -> None:
+        """Remove a deleted rule's vector from the project's rules collection.
+
+        Postgres is the source of truth; ChromaDB is a derived index. An orphaned
+        vector keeps winning top_k slots in retrieval while the DB re-load drops
+        it, silently shrinking the rule set that reaches the LLM. Best-effort,
+        like delete_document_version_index: a vector outage must never block the
+        relational DELETE.
+        """
+        try:
+            self._client.get_collection(f"rules_{project_id}").delete(ids=[chunk_id])
         except Exception:
             pass
 

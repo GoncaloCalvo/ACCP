@@ -1,16 +1,20 @@
-import json
 import re
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 
-import google.generativeai as genai
-from sqlalchemy import select
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+from pydantic import ValidationError
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.models.continuity_rule import AnalysisReport, ContinuityRule
 from app.db.models.document_version import DocumentVersion
+from app.schemas.report_payload import AnalysisReportPayload
 from app.services.vectorization_service import VectorizationService
 
 # ── Token / prompt budget constants (MDD Section 6.5) ────────────────────────
@@ -20,48 +24,14 @@ MAX_DOC_CHARS = 60_000     # ~15K tokens; Gemini 2.0 Flash 1M-token window
 MAX_OUTPUT_TOKENS = 4096
 
 # ── System prompt (MDD Section 6.1) ──────────────────────────────────────────
+# The output schema is NOT restated here: it is AnalysisReportPayload, passed as
+# response_schema. Only semantics a schema cannot express stay in prose.
 SYSTEM_PROMPT = """\
 You are a Continuity Enforcement Engine for a complex creative project. Your sole function is to analyze a provided document draft against a set of established canonical rules and detect logical conflicts, contradictions, and potential continuity violations.
 
 You are precise, systematic, and clinically objective. You do not offer praise, summaries of the content, or narrative interpretations. You only identify and categorize problems.
 
-## Output Format
-
-You MUST respond with ONLY a single valid JSON object. Do not include markdown fences, preamble, or any text outside the JSON object.
-
-The JSON object must conform exactly to this schema:
-
-{
-  "summary": "string — one-sentence summary of findings",
-  "conflicts": [
-    {
-      "severity": "CRITICAL | HIGH | MEDIUM | LOW",
-      "conflict_type": "DIRECT_CONTRADICTION | LOGICAL_INCONSISTENCY | ORPHANED_REFERENCE | AMBIGUITY | RETCON",
-      "rule_key": "string or null",
-      "rule_text": "string or null",
-      "offending_passage": "string — verbatim excerpt from draft",
-      "offending_location": "string — e.g. 'Paragraph 3' or 'Section 2'",
-      "explanation": "string — precise technical explanation",
-      "suggested_fix": "string — concrete actionable fix"
-    }
-  ],
-  "warnings": [
-    {
-      "severity": "WARNING",
-      "conflict_type": "string",
-      "description": "string",
-      "offending_location": "string or null"
-    }
-  ],
-  "suggestions": [
-    {
-      "type": "ENRICHMENT | CLARIFICATION | NEW_RULE",
-      "description": "string"
-    }
-  ],
-  "rules_evaluated": integer,
-  "analysis_mode": "string"
-}
+Populate `offending_passage` with a verbatim excerpt from the draft, and `offending_location` with a human-readable position such as 'Paragraph 3' or 'Section 2'. Set `rule_key` and `rule_text` to the rule being violated, or null where no specific rule applies. `summary` is one sentence.
 
 ## Severity Definitions
 - CRITICAL: Draft explicitly contradicts a fundamental world rule. Publishing breaks canon irrecoverably.
@@ -77,6 +47,17 @@ The JSON object must conform exactly to this schema:
 - AMBIGUITY: Draft language could be read as either consistent or inconsistent with a rule.
 - RETCON: Draft silently rewrites or reinterprets an established rule without acknowledgment."""
 
+# Typographic variants that extraction (PDF/DOCX) and model output disagree on.
+# Mapped before matching so a quote is not "unverified" over a curly apostrophe.
+_TYPOGRAPHY = str.maketrans({
+    "‘": "'", "’": "'", "‚": "'", "‛": "'",
+    "“": '"', "”": '"', "„": '"', "‟": '"',
+    "–": "-", "—": "-", "−": "-",
+})
+_WHITESPACE = re.compile(r"\s+")
+_ELLIPSIS = re.compile(r"\.{3,}")   # NFKC has already turned "…" into "..."
+_QUOTE_EDGES = " \"'"
+
 
 class LLMParseError(Exception):
     pass
@@ -86,9 +67,54 @@ class VersionNotReadyError(Exception):
     pass
 
 
+class ReportNotFoundError(Exception):
+    pass
+
+
+def is_transient_llm_error(exc: BaseException) -> bool:
+    """True for Gemini failures worth retrying: rate limits (429) and 5xx.
+
+    Everything else is deterministic at temperature 0.1 — a schema-validation
+    failure or a 400 will fail identically on the next attempt.
+    """
+    if isinstance(exc, genai_errors.ServerError):
+        return True
+    return isinstance(exc, genai_errors.ClientError) and exc.code == 429
+
+
+def _normalize_for_match(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).translate(_TYPOGRAPHY)
+    return _WHITESPACE.sub(" ", text).strip().casefold()
+
+
+def _passage_in_text(passage: str, haystack: str) -> bool:
+    """Exact match after normalization; '...' inside the quote is an elision.
+
+    Each elided fragment must appear, in order. Deliberately not fuzzy — a
+    similarity threshold would accept a paraphrase, which is what this exists
+    to catch.
+    """
+    fragments = [
+        f.strip(_QUOTE_EDGES)
+        for f in _ELLIPSIS.split(_normalize_for_match(passage))
+    ]
+    fragments = [f for f in fragments if f]
+    if not fragments:
+        return False
+    pos = 0
+    for fragment in fragments:
+        found = haystack.find(fragment, pos)
+        if found == -1:
+            return False
+        pos = found + len(fragment)
+    return True
+
+
 class ContinuityAnalysisService:
     def __init__(self) -> None:
-        genai.configure(api_key=settings.GOOGLE_API_KEY)
+        # Explicit client, no module-level global: this class is constructed
+        # inside the Celery task body, so nothing is inherited across fork().
+        self._client = genai.Client(api_key=settings.GOOGLE_API_KEY)
         self._vec_svc = VectorizationService()
 
     # ── Public interface ──────────────────────────────────────────────────────
@@ -101,15 +127,23 @@ class ContinuityAnalysisService:
         top_k: int,
         analysis_mode: str,
         db: AsyncSession,
+        retry_on_transient: bool = False,
     ) -> None:
         """Orchestrates the full analysis pipeline for one report row.
 
         State machine: PENDING → RUNNING → COMPLETE | FAILED
-        The AnalysisReport row must exist in the DB before this is called.
+        (RUNNING → PENDING when a transient error will be retried by the caller.)
+        Runs only inside the run_continuity_analysis Celery task — never on the
+        API event loop, because the embedding query and Gemini call block.
         """
         report = await db.get(AnalysisReport, report_id)
+        if report is None:
+            raise ReportNotFoundError(f"AnalysisReport {report_id} not found")
+
+        # COMMIT, not flush: the poller reads on another connection and must
+        # observe RUNNING; a flush would also hold the row lock across the LLM call.
         report.status = "RUNNING"
-        await db.flush()
+        await db.commit()
 
         try:
             # Fetch target version and require extracted text
@@ -134,11 +168,15 @@ class ContinuityAnalysisService:
                     similar = []
 
                 if similar:
+                    # Vector hits are candidates, not authorization: re-load from
+                    # Postgres, which alone knows is_active and tenancy.
                     semantic_ids = [uuid.UUID(r.rule_id) for r in similar]
                     rows = (
                         await db.execute(
                             select(ContinuityRule).where(
-                                ContinuityRule.id.in_(semantic_ids)
+                                ContinuityRule.id.in_(semantic_ids),
+                                ContinuityRule.project_id == project_id,
+                                ContinuityRule.is_active.is_(True),
                             )
                         )
                     ).scalars().all()
@@ -174,6 +212,10 @@ class ContinuityAnalysisService:
                 self._invoke_llm(system_prompt, user_prompt)
             )
             report_payload = self._parse_llm_response(raw_response)
+            # Verified against the text the model was actually shown.
+            report_payload = self._verify_passages(
+                report_payload, extracted_text[:MAX_DOC_CHARS]
+            )
 
             report.status = "COMPLETE"
             report.report_payload = report_payload
@@ -185,8 +227,22 @@ class ContinuityAnalysisService:
             await db.commit()
 
         except Exception as exc:
-            report.status = "FAILED"
-            report.error_message = str(exc)
+            # ROLLBACK first — if the DB itself raised, the session is in a failed
+            # transaction and any further statement would raise too. Then a Core
+            # UPDATE, not ORM assignment: the instance is expired after rollback
+            # and touching it can trigger implicit IO (MissingGreenlet).
+            # FAILED is terminal for the poller, so it is only written when no
+            # retry follows; otherwise the row goes back to PENDING.
+            will_retry = retry_on_transient and is_transient_llm_error(exc)
+            await db.rollback()
+            await db.execute(
+                update(AnalysisReport)
+                .where(AnalysisReport.id == report_id)
+                .values(
+                    status="PENDING" if will_retry else "FAILED",
+                    error_message=str(exc)[:1000],
+                )
+            )
             await db.commit()
             raise
 
@@ -232,26 +288,37 @@ class ContinuityAnalysisService:
             f"---\n\n"
             f"## TASK\n"
             f"Analyze the document above against the canonical rules corpus.\n"
-            f"Identify every conflict, warning, and suggestion per your instructions.\n"
-            f"Respond with ONLY the JSON object. No other text."
+            f"Identify every conflict, warning, and suggestion per your instructions."
         )
 
         return SYSTEM_PROMPT, user_prompt
 
     def _invoke_llm(
         self, system_prompt: str, user_prompt: str
-    ) -> tuple[str, int, int, int]:
-        """Calls Gemini 2.0 Flash; returns (text, prompt_tokens, completion_tokens, latency_ms)."""
+    ) -> tuple[str, int | None, int | None, int]:
+        """Calls Gemini; returns (text, prompt_tokens, completion_tokens, latency_ms).
+
+        Returns the raw text rather than `response.parsed`: `.parsed` is None on
+        a MAX_TOKENS truncation, and one explicit LLMParseError beats a silent
+        None surfacing later.
+        """
         start = time.monotonic()
-        model = genai.GenerativeModel(
-            model_name=settings.GEMINI_LLM_MODEL,
-            system_instruction=system_prompt,
-        )
-        response = model.generate_content(
-            user_prompt,
-            generation_config=genai.GenerationConfig(
+        response = self._client.models.generate_content(
+            model=settings.GEMINI_LLM_MODEL,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
                 max_output_tokens=MAX_OUTPUT_TOKENS,
                 temperature=0.1,
+                # Generation is constrained to the schema by the API — the reply
+                # cannot contain markdown fences or a conversational preamble.
+                response_mime_type="application/json",
+                response_schema=AnalysisReportPayload,
+                # No tools are declared; the SDK enables AFC by default and logs
+                # a WARNING on every call.
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                    disable=True
+                ),
             ),
         )
         latency_ms = int((time.monotonic() - start) * 1000)
@@ -262,25 +329,28 @@ class ContinuityAnalysisService:
             latency_ms,
         )
 
-    def _parse_llm_response(self, raw_response: str) -> dict:
-        """Strips markdown fences, extracts JSON, validates required keys."""
-        cleaned = re.sub(
-            r"^```(?:json)?\s*", "", raw_response.strip(), flags=re.MULTILINE
-        )
-        cleaned = re.sub(r"\s*```$", "", cleaned.strip(), flags=re.MULTILINE)
-
-        json_match = re.search(r"\{.*\}", cleaned, re.DOTALL)
-        if not json_match:
-            raise LLMParseError("No JSON object found in LLM response")
-
+    def _parse_llm_response(self, raw_response: str | None) -> dict:
+        """Validates the reply against AnalysisReportPayload — types, not just keys."""
+        if not raw_response:
+            raise LLMParseError("LLM returned an empty response")
         try:
-            payload = json.loads(json_match.group(0))
-        except json.JSONDecodeError as exc:
-            raise LLMParseError(f"JSON parse failed: {exc}") from exc
+            payload = AnalysisReportPayload.model_validate_json(raw_response)
+        except ValidationError as exc:
+            raise LLMParseError(
+                f"LLM response failed schema validation: {exc}"
+            ) from exc
+        # Plain dict for the JSONB column; mode="json" so every value is JSON-native.
+        return payload.model_dump(mode="json")
 
-        required_keys = {"summary", "conflicts", "warnings", "suggestions", "rules_evaluated"}
-        missing = required_keys - payload.keys()
-        if missing:
-            raise LLMParseError(f"LLM response missing required keys: {missing}")
+    def _verify_passages(self, report_payload: dict, document_text: str) -> dict:
+        """Sets passage_verified on each conflict (MDD Section 6.3).
 
-        return payload
+        Flags rather than drops or fails: the rule violation may be real even
+        when the quote is not, and one misquote must not discard the report.
+        """
+        haystack = _normalize_for_match(document_text)
+        for conflict in report_payload["conflicts"]:
+            conflict["passage_verified"] = _passage_in_text(
+                conflict["offending_passage"], haystack
+            )
+        return report_payload

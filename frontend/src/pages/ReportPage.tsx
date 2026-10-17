@@ -122,8 +122,16 @@ function ConflictCardView({ index, conflict }: { index: number; conflict: Confli
 
         {/* Offending passage */}
         <div>
-          <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-2 font-semibold">
+          <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-2 font-semibold flex items-center gap-2">
             Offending Passage
+            {conflict.passage_verified === false && (
+              <span
+                title="This quote was not found in the draft. The model may have paraphrased or invented it — check the passage by hand."
+                className="normal-case tracking-normal font-mono text-[10px] px-1.5 py-0.5 rounded border bg-amber-500/20 text-amber-400 border-amber-500/30"
+              >
+                ⚠ quote not found in draft
+              </span>
+            )}
           </p>
           <blockquote className="font-mono text-sm text-slate-200 bg-rose-950/20 border-l-2 border-rose-500 pl-4 py-3 pr-4 rounded-r-md leading-relaxed italic">
             "{conflict.offending_passage}"

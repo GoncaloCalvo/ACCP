@@ -1,6 +1,178 @@
 # Automated Content Continuity Pipeline (ACCP)
-## Master Design Document (MDD) — v1.3.0
+## Master Design Document (MDD) — v1.9.0
 **Status:** Authoritative Source of Truth | **Audience:** AI Coding Agents & Senior Engineers
+
+> **Changelog v1.9.0 (2026-10-17):** **Grounding check on `offending_passage`, and retry-aware
+> terminal states.** No API contract change — one field is *added* to each conflict object.
+> - **Every conflict's `offending_passage` is now verified against the draft** (Section 6.3). The
+>   schema constrains the *shape* of the reply, not its *truth*: a model can return a perfectly
+>   schema-valid conflict whose "verbatim excerpt" appears nowhere in the document. After validation
+>   the service searches for each quote in the text the model was actually shown, and records the
+>   result as `passage_verified: bool` on that conflict.
+> - **Flag, don't drop, don't fail.** A non-matching quote does not fail the report (one misquote
+>   would discard every correct finding with it) and does not silently remove the conflict (the
+>   underlying rule violation may be real even when the quote is paraphrased). The SPA badges
+>   unverified conflicts so the author knows to check them by hand.
+> - `passage_verified` is computed by the server and is **not** part of `response_schema` — a field
+>   the model could fill in would be the model grading its own homework.
+> - **Retries no longer surface a premature `FAILED`** (Section 5.4). With `max_retries=2`, a
+>   transient Gemini error (429 / 5xx) used to be written as `FAILED` before the retry ran — the SPA
+>   poller stops on `FAILED`, so the user saw a failure while the retry went on to succeed unseen.
+>   When a retry *will* follow, the row returns to `PENDING`; `FAILED` is written only when no
+>   further attempt is coming. Invariant: **`FAILED` is terminal — once a client sees it, nothing
+>   may change it.**
+
+> **Changelog v1.8.1 (2026-08-22):** **Corrects a defect in this document.** Section 5.3
+> `index_document_version()` specified a ChromaDB collection name of
+> `f"doc_{document_id}__v_{version_id}"` — **80 characters** against ChromaDB's hard **63-character**
+> limit. The name was therefore invalid for every possible input, so document-version vectorization
+> failed on *every* upload and the version ended at `status='FAILED'`. This had never worked.
+> - New name: `f"doc_{version_id}"` (40 chars), built by the single helper
+>   `VectorizationService.version_collection_name()` that **both** the index and delete paths call, so
+>   the two cannot drift. `version_id` is a primary key and therefore globally unique on its own;
+>   `document_id` remains recoverable from Postgres and from each chunk's metadata.
+> - `delete_document_version_index()` signature narrowed to `(version_id)` — it no longer needs
+>   `document_id`, and an unused parameter is one a caller can get wrong.
+> - **No migration or backfill is required**: no version ever indexed successfully, so there are no
+>   old-scheme collections to rename and every `chroma_collection_id` is `NULL`. Existing `FAILED`
+>   rows can simply be re-enqueued through the ingestion task.
+> - Why it stayed invisible: analysis only queries `rules_{project_id}` (41 chars, always valid), so
+>   the RAG loop and every analysis report were unaffected; `extracted_text` is committed *before* the
+>   ChromaDB call, so the useful half of ingestion survived; and `run_smoke_test.py` asserts on the
+>   analysis report, never on `document_versions.status`. The user-visible symptom was confined to the
+>   SPA, which gates "Analyze Continuity" on `status == 'READY'`.
+
+> **Changelog v1.8.0 (2026-08-22):** LLM output is now **schema-constrained at the API boundary**,
+> and the SDK is modernized. No API contract change — `report_payload` keeps its exact JSON shape.
+> - **SDK: `google-generativeai==0.8.3` → `google-genai==2.19.0`** (Section 2.2). The former is the
+>   legacy SDK and is no longer the supported path. The call style changes from a stateful
+>   `genai.configure()` + `GenerativeModel` object to an explicit
+>   `genai.Client(api_key=...)` + `client.models.generate_content(...)`. An explicit client is also
+>   the better fit for this codebase's Celery prefork model: there is no module-level global to be
+>   inherited across a `fork()`.
+> - **Structured output replaces regex JSON-scraping** (Section 6.3). `_invoke_llm()` now sends
+>   `response_mime_type="application/json"` + `response_schema=AnalysisReportPayload`, so the
+>   *service* constrains generation to the schema. `_parse_llm_response()` drops the markdown-fence
+>   stripping and the `\{.*\}` regex hunt — with a `response_mime_type` of `application/json` the
+>   model cannot emit fences or prose preamble, so that code was defending against a state that can
+>   no longer occur.
+> - **The payload is now validated into a Pydantic model** (`app/schemas/report_payload.py`) rather
+>   than a bare `dict` with a required-keys set check. The old check verified that five keys were
+>   *present*; it verified nothing about their types, so a `conflicts` value of `"none"` was stored
+>   and shipped to the SPA. Validation is deliberately **strict**: an unparseable or non-conforming
+>   payload raises `LLMParseError` and the report goes `FAILED` rather than persisting a malformed
+>   `report_payload` that the frontend would render as a broken conflict board.
+> - **Schema is defined once, in Python.** The literal JSON schema previously duplicated in the
+>   system prompt (Section 6.1) is removed: it is now generated from the Pydantic model and enforced
+>   by the API. Two hand-synchronized copies of one schema is a divergence bug waiting to happen, and
+>   the block cost ~400 input tokens on every call. The prompt keeps the **severity and conflict-type
+>   definitions**, which carry semantics a schema cannot express.
+> - **Transitive dependency floors raised:** `google-genai` requires `pydantic>=2.11` and
+>   `httpx>=0.28`, lifting the pins from `pydantic==2.7.1` / `httpx==0.27.0`. Verified compatible
+>   with `fastapi==0.111.0` against the full suite before adoption.
+> - **Automatic function calling explicitly disabled** (Section 5.4). The new SDK enables AFC by
+>   default and logs a `WARNING` on every direct `generate_content()` call. This service declares no
+>   tools, so AFC has nothing to do; disabling it states the intent and stops a recurring warning
+>   from burying a real one in the worker log.
+> - **Vestigial `genai.configure()` removed from `VectorizationService`** (Section 5.3). Embeddings
+>   have gone through the v1 REST endpoint via `httpx` since v1.3.0; the SDK call configured a client
+>   that service no longer used. Embeddings are **not** migrated to the new SDK in this change — they
+>   remain raw `httpx` (see the still-open robustness item: no retry/backoff, no explicit timeout).
+
+> **Changelog v1.7.0 (2026-08-20):** Operational hardening — no behavioural change to existing
+> endpoints.
+> - **`GET /health` added** (Section 4.6). Deliberately mounted at the app root, **not** under
+>   `/api/v1/`: a liveness probe is infrastructure, not part of the versioned API contract, and must
+>   not change or disappear when the API is versioned to v2. It performs **no dependency checks** —
+>   a liveness probe that fails when Postgres is down causes the orchestrator to restart a perfectly
+>   healthy API process. (A separate `/ready` readiness probe that *does* check dependencies is the
+>   natural follow-up; not implemented.)
+> - **Container healthchecks + ordered startup** (Appendix B). `postgres` (`pg_isready`), `redis`
+>   (`redis-cli ping`), `chromadb` (`curl` heartbeat) and `api` (`curl /health`) now declare
+>   healthchecks, and `api`/`worker` depend on them with `condition: service_healthy`. This is the
+>   root cause of the documented smoke-test race — `depends_on` alone only waits for a container to
+>   *start*, never for the service inside it to be *ready*.
+> - **`worker` now mounts the source tree** (`./:/app`), matching `api`. Previously the worker ran
+>   only code baked into its image, so task edits silently executed the old code until a rebuild.
+> - **CORS origins moved to configuration.** `settings.CORS_ORIGINS` (comma-separated) replaces the
+>   list hardcoded in `app/main.py`; deploying to any non-localhost origin no longer requires a code
+>   change.
+> - **Registration validation tightened** (Section 4.1): `email` is now `EmailStr`, and `password` is
+>   bounded to **72 bytes** — bcrypt raises `ValueError` above that limit, so a long password was a
+>   500 rather than a 422. The bound is measured in **bytes, not characters**: a 40-character
+>   passphrase of multi-byte glyphs can exceed 72 bytes.
+
+> **Changelog v1.6.1 (2026-08-20):**
+> - **`run_analysis()` terminal-failure handling made robust against DB errors.** The handler set
+>   `status='FAILED'` via ORM attribute assignment and committed. That works when the exception came
+>   from the LLM or the parser, but if the exception came from the **database**, the session is in a
+>   failed-transaction state and the recovery commit raises too — masking the original error and,
+>   since v1.4.1 made `RUNNING` durable, leaving the report **stranded in RUNNING with no terminal
+>   state** for a poller that will wait forever.
+> - The handler now: `ROLLBACK` → **Core** `UPDATE analysis_reports SET status='FAILED'` → `COMMIT`.
+>   A Core statement is mandatory here rather than ORM attribute assignment: after a rollback the ORM
+>   instance is expired, and expired-attribute access in async SQLAlchemy can trigger implicit IO
+>   (`MissingGreenlet`). This mirrors the identical recovery already used by
+>   `process_document_version` (Section 5.1).
+> - **Invariant now stated explicitly:** every state a client can poll must be reachable *and*
+>   escapable. A state machine whose failure path can itself fail has no terminal state.
+
+> **Changelog v1.6.0 (2026-08-20):**
+> - **Storage layout is now version-scoped — this corrects a defect in the spec itself.** Section 5.5
+>   previously specified `BASE_UPLOAD_DIR / project_id / document_id / filename`, which contains **no
+>   version component**. Uploading v2 of `draft.docx` overwrote v1's bytes on disk: a versioning
+>   system that did not version its files. The relational history was intact and `extracted_text` was
+>   already persisted, so nothing appeared broken — the original artefact was simply gone.
+>   New layout: `BASE_UPLOAD_DIR / project_id / document_id / v{version_number} / filename`.
+>   `save()` therefore takes `version_number`, which the caller already computes (Section 5.1 step 5c
+>   / 6b) *before* the row is inserted. `version_number` is used rather than `version_id` because the
+>   id is server-generated (`gen_random_uuid()`) and is not known until after the INSERT, whereas
+>   `(document_id, version_number)` is already unique by constraint.
+> - **`read()` containment check tightened.** "Validate path is within BASE_UPLOAD_DIR" must be a
+>   **path-containment** check (`Path.is_relative_to`), not a **string-prefix** check: with a prefix
+>   match, `/data/uploads-evil/x` passes validation for a base of `/data/uploads`.
+> - Existing rows are unaffected — `storage_path` is stored absolute per row, so files written under
+>   the old layout remain readable. The change applies to new uploads only; no backfill required.
+
+> **Changelog v1.5.0 (2026-08-20):**
+> - **Rule lifecycle ↔ vector store consistency.** Postgres is the source of truth for continuity
+>   rules; ChromaDB is a derived index. Every mutation that changes whether a rule should be
+>   retrievable must now update **both** stores:
+>   - `POST` / `PUT` / `PATCH` already re-index (`index_continuity_rule`).
+>   - `DELETE /projects/{project_id}/rules/{rule_id}` now **purges the rule's vector** via the new
+>     `delete_continuity_rule_index()` (Section 5.3). Previously the vector was orphaned: it kept
+>     winning `top_k` slots in retrieval forever while the DB lookup silently dropped it, so each
+>     deleted rule permanently reduced the number of real rules reaching the LLM.
+> - **`is_active` is now honoured on the retrieval path.** `run_analysis()` step 4 previously loaded
+>   semantically-matched rules by id with no `is_active` predicate, so a rule the user had
+>   *deactivated* was still sent to the LLM as canon. Deactivation is a soft delete and must behave
+>   like one. (The vector deliberately stays in ChromaDB on deactivation — reactivating must not
+>   require a re-embed — so the **DB query is the enforcement point**.)
+> - The same query is also constrained by `project_id` as defence-in-depth: rule collections are
+>   per-project, so a cross-project id should be impossible, but a stale or mis-keyed vector must
+>   never be able to pull another tenant's rule text into an LLM prompt.
+
+> **Changelog v1.4.1 (2026-08-20):**
+> - `run_analysis()` step 1 clarified: the `RUNNING` transition must **COMMIT**, not flush. A flush is
+>   invisible outside the writing transaction, so the polling client — reading on a separate
+>   connection — would never observe `RUNNING`, and the row lock would be held for the whole LLM call.
+>   The `PENDING → RUNNING → COMPLETE | FAILED` state machine is a **contract with the poller**: every
+>   state must be durable at the moment it is entered, or it does not exist as far as clients are
+>   concerned.
+> - `run_analysis()` now raises `ReportNotFoundError` when the target row is absent — the broker
+>   separates enqueue from execution, so the row can be deleted in between.
+
+> **Changelog v1.4.0 (2026-08-20):**
+> - **Analysis execution model is now specified.** `POST /analyze` previously had a defined
+>   contract (202 + `report_id`) but no specified executor, and the implementation used FastAPI
+>   `BackgroundTasks` — which runs *in the API process*. Because `query_similar_rules` and
+>   `_invoke_llm` are synchronous (blocking `httpx` / blocking Gemini SDK), awaiting them on the
+>   event loop stalled **every** concurrent request for the duration of the LLM call.
+> - Added `run_continuity_analysis()` *(Celery Task)* to Section 5.4. Analysis now dispatches to the
+>   same Celery worker as ingestion, giving the pipeline **one** async execution strategy instead of
+>   two, plus durability across restarts, retries, and horizontal scaling.
+> - **No API contract change:** request/response schemas for `POST /analyze` and
+>   `GET /analyze/{report_id}` are unchanged. This is an execution-model specification only.
 
 > **Changelog v1.3.0 (2026-06-18):**
 > - Documentation reconciliation with the shipped implementation:
@@ -156,22 +328,28 @@ gunicorn==22.0.0
 sqlalchemy[asyncio]==2.0.30
 asyncpg==0.29.0
 alembic==1.13.1
-pydantic==2.7.1
+pydantic==2.13.4
 pydantic-settings==2.3.1
 celery[redis]==5.4.0
 redis==5.0.6
 chromadb==0.5.3
-google-generativeai==0.8.3
+google-genai==2.19.0
 pdfminer.six==20221105
 python-docx==1.1.2
 python-multipart==0.0.9
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
-httpx==0.27.0
+httpx==0.28.1
 pytest==8.2.2
 pytest-asyncio==0.23.7
 tiktoken==0.7.0
 ```
+
+> **On the `pydantic` / `httpx` pins (v1.8.0):** these are raised *because* `google-genai` requires
+> `pydantic>=2.11` and `httpx>=0.28` — they are not independent upgrades. `fastapi==0.111.0` is
+> unpinned with respect to pydantic's minor version and was verified against the full suite on
+> pydantic 2.13.4 before the SDK was adopted. Pin them explicitly rather than letting the SDK drag
+> them along implicitly: a transitive version is not a contract.
 
 ### 2.3 Project Directory Structure
 
@@ -558,7 +736,8 @@ Response 202:
         "offending_passage": "The mage drew power from the living sun itself...",
         "offending_location": "Paragraph 4, Page 2",
         "explanation": "Draft introduces solar magic, contradicting the sole-source rule.",
-        "suggested_fix": "Replace 'living sun' with 'sun-facet shard' (crystallized fragment of Solarius)."
+        "suggested_fix": "Replace 'living sun' with 'sun-facet shard' (crystallized fragment of Solarius).",
+        "passage_verified": true
       }
     ],
     "warnings": [],
@@ -574,6 +753,26 @@ Response 202:
 // Response 200
 { "items": [{ "report_id": "...", "status": "COMPLETE", "target_document_title": "...", "created_at": "..." }], "total": 23 }
 ```
+
+---
+
+### 4.6 Operational
+
+#### `GET /health`
+
+**Not versioned — mounted at the app root, outside `/api/v1/`.** A liveness probe is infrastructure,
+not part of the API contract: orchestrators, load balancers and `docker-compose` healthchecks must be
+able to rely on the path surviving a future `/api/v2/`.
+
+```json
+// Response 200 — no authentication required
+{ "status": "ok", "environment": "development", "version": "1.0.0" }
+```
+
+**Liveness only — performs NO dependency checks.** A probe that reports unhealthy when Postgres is
+unreachable causes the orchestrator to kill and restart an API process that is itself perfectly
+healthy, turning a database blip into an application outage. Dependency status belongs in a separate
+`/ready` readiness probe (not implemented).
 
 ---
 
@@ -606,7 +805,8 @@ Response 202:
 5. If document_id is None:
    a. INSERT into documents → get new document_id
    b. Set next_version_number = 1
-6. StorageService.save(file_bytes, project_id, document_id, filename) → storage_path
+6. StorageService.save(file_bytes, project_id, document_id, next_version_number,
+     filename) → storage_path   (version_number scopes the path; see Section 5.5)
 7. INSERT into document_versions (status='PENDING') → version_id
 8. Commit transaction.
 9. Enqueue Celery task: process_document_version.delay(version_id=version_id)
@@ -704,7 +904,8 @@ ChromaDB auto-detects the dimension from the first upsert — no manual dimensio
 | **Output** | `chroma_collection_id: str` |
 
 ```
-1. collection_name = f"doc_{document_id}__v_{version_id}"
+1. collection_name = version_collection_name(version_id)  ->  f"doc_{version_id}"
+   MUST be <= 63 characters (ChromaDB hard limit). See the note below.
 2. collection = chroma_client.get_or_create_collection(collection_name)
 3. chunks = _chunk_text(text, chunk_size=512, overlap=64)
 4. For each batch of 20 chunks (Gemini embedding API is not batched — loop with care):
@@ -714,6 +915,27 @@ ChromaDB auto-detects the dimension from the first upsert — no manual dimensio
    d. collection.upsert(ids, embeddings, documents=chunks_batch, metadatas)
 5. Return collection_name.
 ```
+
+> **Collection-name budget (v1.8.1 — corrects a defect in this spec).** ChromaDB rejects any
+> collection name longer than **63 characters**. This section previously specified
+> `f"doc_{document_id}__v_{version_id}"`, which is `4 + 36 + 4 + 36` = **80** — permanently invalid.
+> Document-version indexing therefore raised on *every* upload and the version ended at
+> `status='FAILED'`, for the entire life of the project.
+>
+> `version_id` alone is sufficient and is what the name now uses: it is a primary key, hence globally
+> unique, and `document_id` stays recoverable from Postgres and from each chunk's metadata (step 4c).
+>
+> The name is built by a single helper, `VectorizationService.version_collection_name()`, used by
+> **both** the index and delete paths. They previously duplicated the f-string, which is the same
+> divergence class as the v1.5.0 rule-vector bug: a delete that reconstructs a different name
+> silently orphans the collection it was meant to remove.
+>
+> Two lessons this shares with the v1.6.0 storage-path defect: the bug was **in the spec**, not a
+> coding slip; and it survived because three separate mechanisms hid it — analysis only ever queries
+> `rules_{project_id}` (41 chars, always valid), `extracted_text` is committed *before* this call so
+> the useful half of ingestion survived, and the smoke test asserted on the analysis report rather
+> than on `document_versions.status`. **An external system's identifier constraints belong in the
+> spec, and a length budget must be checked against the longest legal input, not an example.**
 
 ---
 
@@ -750,6 +972,30 @@ ChromaDB auto-detects the dimension from the first upsert — no manual dimensio
      include=["documents", "metadatas", "distances"])
 4. Map → list[SimilarRuleResult], sorted by distance ASC.
 ```
+
+> **Note:** results are *candidates*, not authorization. ChromaDB metadata is a denormalized copy of
+> Postgres and can be stale; the caller must re-load each rule from the DB and apply the real
+> predicates (`is_active`, `project_id`) before using it. See `run_analysis()` step 4.
+
+---
+
+#### `delete_continuity_rule_index()`
+
+| | |
+|---|---|
+| **Input** | `project_id: UUID`, `chunk_id: str` |
+| **Output** | `None` |
+
+```
+1. collection = chroma_client.get_collection(f"rules_{project_id}")
+2. collection.delete(ids=[chunk_id])
+3. Swallow all exceptions — best-effort, mirroring delete_document_version_index().
+```
+
+**Rationale:** the relational row is the source of truth. A rule that was never indexed, or a
+collection already dropped, has nothing to remove and ChromaDB raises in that case — so a vector
+outage must never block (or roll back) the relational DELETE. Called with the rule's persisted
+`chroma_chunk_id`, which must be read **before** the ORM row is deleted.
 
 ---
 
@@ -827,22 +1073,81 @@ def _embed_query(query_text: str) -> list[float]:
 |---|---|
 | **Input** | `report_id: UUID`, `project_id: UUID`, `version_id: UUID`, `top_k: int`, `analysis_mode: str`, `db: AsyncSession` |
 | **Output** | `None` |
+| **Raises** | `ReportNotFoundError`, `VersionNotReadyError`, `LLMParseError` |
 
 ```
-1. UPDATE analysis_reports SET status='RUNNING'.
+0. Fetch AnalysisReport; raise ReportNotFoundError if the row is gone.
+1. UPDATE analysis_reports SET status='RUNNING' and COMMIT (not flush — the
+   poller reads on a separate connection and must observe this state; a flush
+   would also hold the row lock across the whole LLM call).
 2. Fetch DocumentVersion → extracted_text. Raise if None.
 3. VectorizationService.query_similar_rules(project_id, extracted_text[:2000], top_k)
-   → similar_rules
-4. Fetch top-10 highest-priority active rules from PostgreSQL.
-5. Merge + deduplicate by rule_id.
-6. _build_analysis_prompt(extracted_text, merged_rules, analysis_mode) → (system, user)
-7. _invoke_llm(system, user) → (raw_response, prompt_tokens, completion_tokens, latency_ms)
-8. _parse_llm_response(raw_response) → report_payload dict
-9. UPDATE analysis_reports SET status='COMPLETE', report_payload=report_payload,
+   → similar_rules   (candidate ids only — ChromaDB metadata may be stale)
+4. Re-load those ids from PostgreSQL, filtered by is_active = TRUE AND
+   project_id = <project_id>. The vector store has no authoritative view of
+   either, so this query is where a deactivated (soft-deleted) rule is excluded.
+5. Fetch top-10 highest-priority active rules from PostgreSQL.
+6. Merge + deduplicate by rule_id.
+7. _build_analysis_prompt(extracted_text, merged_rules, analysis_mode) → (system, user)
+8. _invoke_llm(system, user) → (raw_response, prompt_tokens, completion_tokens, latency_ms)
+9. _parse_llm_response(raw_response) → report_payload dict
+9b. _verify_passages(report_payload, extracted_text[:MAX_DOC_CHARS]) — sets
+    passage_verified on every conflict (Section 6.3). Checked against the
+    TRUNCATED text: a quote from beyond what the model was shown cannot be genuine.
+10. UPDATE analysis_reports SET status='COMPLETE', report_payload=report_payload,
      llm_model=settings.GEMINI_LLM_MODEL, prompt_tokens=..., completion_tokens=...,
      latency_ms=..., completed_at=NOW()
-10. Commit. On exception: SET status='FAILED', error_message=str(e).
+11. Commit. On exception: ROLLBACK first (the session may be in a failed
+    transaction if the DB itself raised), then persist the terminal state with a
+    Core UPDATE — not ORM attribute assignment, which would touch an expired
+    instance and can trigger implicit IO — then COMMIT and re-raise so Celery
+    sees the failure:
+      ROLLBACK
+      UPDATE analysis_reports SET status='FAILED', error_message=str(e)[:1000]
+        WHERE id = report_id
+      COMMIT
+    Exception (v1.9.0): when the caller says a retry is available
+    (retry_on_transient=True) AND the error is transient (is_transient_llm_error),
+    the UPDATE writes status='PENDING' instead of 'FAILED'. FAILED is terminal —
+    the poller stops on it — so it must only be written when no attempt follows.
 ```
+
+> **Execution context (v1.4.0):** `run_analysis()` is invoked **only** from the
+> `run_continuity_analysis` Celery task below — never from the request/response cycle. Steps 3 and 7
+> call blocking libraries (`httpx`, the Gemini SDK); running them on the API's event loop stalls all
+> concurrent requests, so the work belongs in a worker process.
+
+---
+
+#### `run_continuity_analysis()` *(Celery Task)*
+
+| | |
+|---|---|
+| **Input** | `report_id: UUID`, `project_id: UUID`, `version_id: UUID`, `top_k: int`, `analysis_mode: str` (all serialized as `str`) |
+| **Output** | `None` (side effects only) |
+| **Retries** | `max_retries=2`, exponential backoff — transient Gemini 429/5xx only |
+
+```
+1. Open a new async engine with NullPool (each task invocation gets a fresh event
+   loop via asyncio.run; a pooled connection bound to a closed loop raises
+   "Future attached to a different loop").
+2. Open a new DB session outside any request context.
+3. ContinuityAnalysisService.run_analysis(report_id, project_id, version_id,
+     top_k, analysis_mode, db)
+4. Dispose the engine in a finally block.
+On exception: run_analysis has already persisted the post-failure state before
+re-raising. The task passes retry_on_transient = (self.request.retries <
+max_retries), so that state is PENDING when a retry follows and FAILED otherwise.
+  - is_transient_llm_error(exc) → self.retry(countdown=30 * 2**retries)
+  - ReportNotFoundError        → log and return (the row is gone; nothing to retry)
+  - anything else              → re-raise, no retry (a parse or validation failure
+                                 is deterministic at temperature 0.1)
+```
+
+**Enqueue contract** — `POST /analyze` (Section 4.5) INSERTs the `analysis_reports` row with
+`status='PENDING'`, **commits**, and only then calls
+`run_continuity_analysis.delay(...)`. Committing before enqueue is mandatory: the worker may pick up
+the task before an uncommitted transaction is visible, and would fetch no row.
 
 ---
 
@@ -855,20 +1160,30 @@ def _embed_query(query_text: str) -> list[float]:
 
 ```python
 import time
-import google.generativeai as genai
+from google import genai
+from google.genai import types
+from app.schemas.report_payload import AnalysisReportPayload
 
-def _invoke_llm(system_prompt: str, user_prompt: str):
+def _invoke_llm(self, system_prompt: str, user_prompt: str):
     start = time.monotonic()
-    model = genai.GenerativeModel(
-        model_name=settings.GEMINI_LLM_MODEL,  # default gemini-2.5-flash-lite (see config)
-        system_instruction=system_prompt
-    )
-    response = model.generate_content(
-        user_prompt,
-        generation_config=genai.GenerationConfig(
+    response = self._client.models.generate_content(
+        model=settings.GEMINI_LLM_MODEL,  # default gemini-2.5-flash-lite (see config)
+        contents=user_prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=system_prompt,
             max_output_tokens=4096,
             temperature=0.1,
-        )
+            # Structured output: the schema is enforced by the API, not requested
+            # in prose. Generation is constrained to it, so the response cannot
+            # contain markdown fences or a conversational preamble.
+            response_mime_type="application/json",
+            response_schema=AnalysisReportPayload,
+            # No tools are declared, so AFC has nothing to do — but the SDK
+            # leaves it enabled and logs a WARNING on every call.
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                disable=True
+            ),
+        ),
     )
     latency_ms = int((time.monotonic() - start) * 1000)
     return (
@@ -879,6 +1194,19 @@ def _invoke_llm(system_prompt: str, user_prompt: str):
     )
 ```
 
+> **Client lifetime:** `genai.Client(api_key=...)` is constructed in `ContinuityAnalysisService
+> .__init__`, which the Celery task calls **inside** the task body (Section 5.4, task step 3) — never
+> at module import. A client created at import time would be inherited across the prefork `fork()`
+> and shared by every worker child.
+
+> **Why the return type stays `str` and not `response.parsed`:** the SDK will deserialize into the
+> `response_schema` model and expose it as `response.parsed`, but that attribute is `None` whenever
+> generation stopped early — a `MAX_TOKENS` truncation yields incomplete JSON. Returning the raw text
+> and validating in `_parse_llm_response()` keeps one explicit failure path (`LLMParseError`) that is
+> testable without the SDK, instead of a silent `None` that would surface later as a confusing
+> `NoneType` error. Token counts are `Optional` in the new SDK and the DB columns are nullable, so
+> they are stored as-is.
+
 ---
 
 ### 5.5 `StorageService`
@@ -886,16 +1214,27 @@ def _invoke_llm(system_prompt: str, user_prompt: str):
 **File:** `app/services/storage_service.py`
 
 #### `save()`
+
+| | |
+|---|---|
+| **Input** | `file_bytes: bytes`, `project_id: UUID`, `document_id: UUID`, `version_number: int`, `filename: str` |
+| **Output** | `storage_path: str` (absolute) |
+
 ```
-1. Sanitize filename (strip path traversal, restrict chars).
-2. path = BASE_UPLOAD_DIR / project_id / document_id / filename
+1. Sanitize filename (strip path traversal, restrict chars). Fall back to a
+   default name if sanitizing leaves nothing ('..' → '' via PurePath.name).
+2. path = BASE_UPLOAD_DIR / project_id / document_id / v{version_number} / filename
+   (the v{n} segment is REQUIRED — without it a re-upload under the same
+   filename overwrites the previous version's bytes)
 3. mkdir -p. Write bytes atomically (.tmp → os.rename).
 4. Return str(path).
 ```
 
 #### `read()`
 ```
-1. Validate path is within BASE_UPLOAD_DIR (prevent traversal).
+1. Resolve the path, then validate CONTAINMENT within BASE_UPLOAD_DIR using
+   Path.is_relative_to — NOT a string startswith(), which would accept
+   '/data/uploads-evil/x' for a base of '/data/uploads'.
 2. Return Path(storage_path).read_bytes().
 ```
 
@@ -905,48 +1244,20 @@ def _invoke_llm(system_prompt: str, user_prompt: str):
 
 ### 6.1 System Prompt
 
+> **v1.8.0 — the schema is no longer in the prompt.** The literal JSON schema that used to sit under
+> an "## Output Format" heading here has been removed. It is now generated from
+> `AnalysisReportPayload` (Section 6.3) and passed as `response_schema`, which *constrains* generation
+> rather than *requesting* compliance in prose. Keeping a second hand-written copy in the prompt would
+> mean two schemas to keep in sync — and the prompt copy is the one that fails silently when they
+> drift. The definitions below stay: they encode **semantics** (when is a conflict CRITICAL rather
+> than HIGH) that an enum name alone does not convey.
+
 ```
 You are a Continuity Enforcement Engine for a complex creative project. Your sole function is to analyze a provided document draft against a set of established canonical rules and detect logical conflicts, contradictions, and potential continuity violations.
 
 You are precise, systematic, and clinically objective. You do not offer praise, summaries of the content, or narrative interpretations. You only identify and categorize problems.
 
-## Output Format
-
-You MUST respond with ONLY a single valid JSON object. Do not include markdown fences, preamble, or any text outside the JSON object.
-
-The JSON object must conform exactly to this schema:
-
-{
-  "summary": "string — one-sentence summary of findings",
-  "conflicts": [
-    {
-      "severity": "CRITICAL | HIGH | MEDIUM | LOW",
-      "conflict_type": "DIRECT_CONTRADICTION | LOGICAL_INCONSISTENCY | ORPHANED_REFERENCE | AMBIGUITY | RETCON",
-      "rule_key": "string or null",
-      "rule_text": "string or null",
-      "offending_passage": "string — verbatim excerpt from draft",
-      "offending_location": "string — e.g. 'Paragraph 3' or 'Section 2'",
-      "explanation": "string — precise technical explanation",
-      "suggested_fix": "string — concrete actionable fix"
-    }
-  ],
-  "warnings": [
-    {
-      "severity": "WARNING",
-      "conflict_type": "string",
-      "description": "string",
-      "offending_location": "string or null"
-    }
-  ],
-  "suggestions": [
-    {
-      "type": "ENRICHMENT | CLARIFICATION | NEW_RULE",
-      "description": "string"
-    }
-  ],
-  "rules_evaluated": integer,
-  "analysis_mode": "string"
-}
+Populate `offending_passage` with a verbatim excerpt from the draft, and `offending_location` with a human-readable position such as 'Paragraph 3' or 'Section 2'. Set `rule_key` and `rule_text` to the rule being violated, or null where no specific rule applies. `summary` is one sentence.
 
 ## Severity Definitions
 - CRITICAL: Draft explicitly contradicts a fundamental world rule. Publishing breaks canon irrecoverably.
@@ -1010,40 +1321,111 @@ analysis_mode: {analysis_mode}
 
 ## TASK
 Analyze the document above against the canonical rules corpus.
-Identify every conflict, warning, and suggestion per your instructions.
-Respond with ONLY the JSON object. No other text."""
+Identify every conflict, warning, and suggestion per your instructions."""
 
     return SYSTEM_PROMPT, user_prompt
 ```
+
+> **v1.8.0:** the trailing `Respond with ONLY the JSON object. No other text.` was dropped along with
+> the schema block in Section 6.1. Under `response_mime_type="application/json"` the model has no
+> other option, so the instruction bought nothing — and an instruction that cannot be disobeyed is
+> just tokens.
 
 ---
 
 ### 6.3 Response Parsing
 
+The response schema is defined **once**, as Pydantic models in `app/schemas/report_payload.py`, and
+is used for two things: it is passed to Gemini as `response_schema` (constraining generation), and it
+validates the response that comes back. It is the single source of truth for the shape of
+`analysis_reports.report_payload`.
+
 ```python
-def _parse_llm_response(raw_response: str) -> dict:
-    import re, json
+# app/schemas/report_payload.py
+from typing import Literal, Optional
+from pydantic import BaseModel
 
-    # Strip markdown fences (Gemini occasionally adds them despite instructions)
-    cleaned = re.sub(r'^```(?:json)?\s*', '', raw_response.strip(), flags=re.MULTILINE)
-    cleaned = re.sub(r'\s*```$', '', cleaned.strip(), flags=re.MULTILINE)
+class Conflict(BaseModel):
+    severity: Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+    conflict_type: Literal[
+        "DIRECT_CONTRADICTION", "LOGICAL_INCONSISTENCY",
+        "ORPHANED_REFERENCE", "AMBIGUITY", "RETCON",
+    ]
+    rule_key: Optional[str] = None
+    rule_text: Optional[str] = None
+    offending_passage: str
+    offending_location: str
+    explanation: str
+    suggested_fix: str
 
-    json_match = re.search(r'\{.*\}', cleaned, re.DOTALL)
-    if not json_match:
-        raise LLMParseError("No JSON object found in LLM response")
+class AnalysisWarning(BaseModel):
+    severity: Literal["WARNING"]
+    conflict_type: str
+    description: str
+    offending_location: Optional[str] = None
 
+class Suggestion(BaseModel):
+    type: Literal["ENRICHMENT", "CLARIFICATION", "NEW_RULE"]
+    description: str
+
+class AnalysisReportPayload(BaseModel):
+    summary: str
+    conflicts: list[Conflict]
+    warnings: list[AnalysisWarning]
+    suggestions: list[Suggestion]
+    rules_evaluated: int
+    analysis_mode: str
+```
+
+```python
+def _parse_llm_response(self, raw_response: str) -> dict:
     try:
-        payload = json.loads(json_match.group(0))
-    except json.JSONDecodeError as e:
-        raise LLMParseError(f"JSON parse failed: {e}")
+        payload = AnalysisReportPayload.model_validate_json(raw_response)
+    except ValidationError as e:
+        raise LLMParseError(f"LLM response failed schema validation: {e}") from e
+    # Returned as a plain dict: report_payload is a JSONB column and the
+    # GET /analyze/{report_id} contract is dict[str, Any]. mode="json" so
+    # every value is JSON-native before it reaches the driver.
+    return payload.model_dump(mode="json")
+```
 
-    required_keys = {"summary", "conflicts", "warnings", "suggestions", "rules_evaluated"}
-    missing = required_keys - payload.keys()
-    if missing:
-        raise LLMParseError(f"LLM response missing required keys: {missing}")
+**Field declaration order matters.** The SDK emits `property_ordering` from the model's field order,
+and Gemini generates fields in that order. `offending_passage` is declared *before* `explanation` and
+`suggested_fix` so the model quotes the passage first and then reasons about it — reasoning after
+evidence rather than before it.
 
+**What this deletes, and what it does not.** Structured output removes the failure modes that came
+from *scraping prose*: markdown fences, conversational preamble, a `\{.*\}` regex that would happily
+match from the first brace of a chatty sentence to the last brace anywhere in the reply. It does not
+make parsing infallible — a `MAX_TOKENS` truncation still yields incomplete JSON — so `LLMParseError`
+remains, and the `PENDING → RUNNING → COMPLETE | FAILED` state machine is unchanged.
+
+**Grounding check (v1.9.0).** Schema validation proves the reply has the right *shape*. It cannot
+prove the `offending_passage` is real, and a fabricated "verbatim" quote is the hallucination that
+matters most here, because the author goes looking for it. After validation:
+
+```python
+def _verify_passages(payload: dict, document_text: str) -> dict:
+    haystack = _normalize_for_match(document_text)
+    for conflict in payload["conflicts"]:
+        conflict["passage_verified"] = _passage_in_text(conflict["offending_passage"], haystack)
     return payload
 ```
+
+Matching is exact after **normalization only** (Unicode NFKC, curly quotes → straight, en/em
+dashes → `-`, whitespace runs → one space, casefold). These are differences of typography, not
+wording: PDF/DOCX extraction and model output disagree on them all the time. An ellipsis (`...`
+or `…`) inside the quote is treated as an elision, so each fragment must appear **in order**.
+Deliberately **not** fuzzy: a similarity threshold would pass a paraphrase, which is exactly what
+the check exists to catch. The cost is a false "unverified" when the model alters one word. That
+is the right direction to fail, because the flag sends the author to check by hand and loses
+nothing.
+
+**Validation is strict by design.** The previous check confirmed five keys *existed* and said nothing
+about their types, so `{"conflicts": "none"}` passed and was persisted, and the SPA rendered a broken
+conflict board from data that was already invalid when it was stored. A payload that does not conform
+now fails the report instead. This is the correct trade: `report_payload` is written once and read
+many times, so the cheapest place to reject bad data is at the boundary.
 
 ---
 

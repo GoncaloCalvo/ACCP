@@ -240,6 +240,16 @@ async def delete_rule(
 ) -> None:
     await _assert_project_owned(project_id, user_id, db)
     rule = await _fetch_owned_rule(project_id, rule_id, db)
+    # Read BEFORE db.delete: post-delete ORM attribute access hits an expired
+    # instance (MissingGreenlet in async).
+    chunk_id = rule.chroma_chunk_id
+    # Purge the vector first (best-effort, off the event loop), mirroring
+    # delete_document. An orphaned vector keeps winning top_k slots in retrieval
+    # while the DB re-load drops it, shrinking the rule set the LLM sees.
+    if chunk_id is not None:
+        await asyncio.to_thread(
+            _vectorization_svc.delete_continuity_rule_index, project_id, chunk_id
+        )
     await db.delete(rule)
     await db.commit()
 

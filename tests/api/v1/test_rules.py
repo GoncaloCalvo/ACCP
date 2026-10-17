@@ -41,6 +41,15 @@ def mock_rule_vectorization():
         yield m
 
 
+@pytest.fixture(autouse=True)
+def mock_rule_vector_delete():
+    """Stub the vector purge hook so DELETE never reaches ChromaDB."""
+    with patch.object(
+        rules_module._vectorization_svc, "delete_continuity_rule_index"
+    ) as m:
+        yield m
+
+
 def _rule_body(
     rule_key: str = "magic.source.is_dead_gods_blood",
     rule_type: str = "WORLD_STATE",
@@ -435,6 +444,24 @@ class TestDeleteRule:
         )
         assert follow.status_code == 404
 
+    async def test_delete_purges_the_rule_vector(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_rule: dict,
+        mock_rule_vector_delete,
+    ):
+        """Postgres and ChromaDB must agree: an orphaned vector keeps winning
+        top_k retrieval slots for a rule that no longer exists."""
+        pid, rid = alice_project["id"], alice_rule["id"]
+        await async_client.delete(
+            f"/api/v1/projects/{pid}/rules/{rid}", headers=auth_headers
+        )
+        mock_rule_vector_delete.assert_called_once_with(
+            uuid.UUID(pid), "rule_chunk_stub"
+        )
+
     async def test_cross_user_delete_returns_404(
         self,
         async_client: AsyncClient,
@@ -442,12 +469,14 @@ class TestDeleteRule:
         auth_headers_bob: dict,
         alice_project: dict,
         alice_rule: dict,
+        mock_rule_vector_delete,
     ):
         resp = await async_client.delete(
             f"/api/v1/projects/{alice_project['id']}/rules/{alice_rule['id']}",
             headers=auth_headers_bob,
         )
         assert resp.status_code == 404
+        mock_rule_vector_delete.assert_not_called()
         # Rule must still exist for Alice.
         still = await async_client.get(
             f"/api/v1/projects/{alice_project['id']}/rules/{alice_rule['id']}",

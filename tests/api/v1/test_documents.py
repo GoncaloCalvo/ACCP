@@ -152,6 +152,51 @@ class TestDocumentUpload:
         # Assert
         assert resp.status_code == 404
 
+    async def test_upload_into_another_users_project_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        bob_project: dict,
+        mock_celery_task,
+    ):
+        """Tenant gate 1: the project EXISTS but belongs to Bob — the upload must
+        be indistinguishable from a missing project, and nothing is enqueued."""
+        resp = await async_client.post(
+            "/api/v1/documents/upload",
+            headers=auth_headers,
+            **_upload_form(bob_project["id"]),
+        )
+        assert resp.status_code == 404
+        mock_celery_task.delay.assert_not_called()
+
+    async def test_new_version_on_another_users_document_returns_404(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        auth_headers_bob: dict,
+        alice_project: dict,
+        bob_project: dict,
+    ):
+        """Tenant gate 2: Bob names his OWN project (passes gate 1) but Alice's
+        document_id — he must not be able to append a version to it."""
+        alice_doc = await async_client.post(
+            "/api/v1/documents/upload",
+            headers=auth_headers,
+            **_upload_form(alice_project["id"]),
+        )
+        resp = await async_client.post(
+            "/api/v1/documents/upload",
+            headers=auth_headers_bob,
+            data={
+                "project_id": bob_project["id"],
+                "title": "Hijack",
+                "document_type": "LORE",
+                "document_id": alice_doc.json()["document_id"],
+            },
+            files={"file": ("evil.txt", b"Injected canon.", "text/plain")},
+        )
+        assert resp.status_code == 404
+
     async def test_upload_unsupported_mime_type_returns_415(
         self, async_client: AsyncClient, auth_headers: dict, alice_project: dict
     ):
@@ -435,8 +480,10 @@ class TestDeleteDocument:
         )
         assert follow.status_code == 404
 
-        # The version's ChromaDB collection was purged exactly once.
-        mock_document_vectorization.assert_called_once()
+        # The version's ChromaDB collection was purged exactly once, by version id.
+        mock_document_vectorization.assert_called_once_with(
+            uuid.UUID(uploaded["version_id"])
+        )
 
     async def test_delete_other_user_returns_404(
         self,

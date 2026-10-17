@@ -8,3 +8,5 @@ uploads/
 dist/
 .DS_Store
 CLAUDE.md
+SESSION_STATE.md
+.claude/

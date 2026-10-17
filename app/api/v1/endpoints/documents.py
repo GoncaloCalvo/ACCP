@@ -247,7 +247,7 @@ async def delete_document(
         # is the source of truth.
         def _purge_vectors() -> None:
             for vid in version_ids:
-                _vectorization_svc.delete_document_version_index(document_id, vid)
+                _vectorization_svc.delete_document_version_index(vid)
 
         await asyncio.to_thread(_purge_vectors)
 

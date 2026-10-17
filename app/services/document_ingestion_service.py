@@ -40,8 +40,17 @@ class DocumentIngestionService:
         uploader_id: uuid.UUID,
         db: AsyncSession,
     ) -> DocumentUploadResponse:
-        # Step 1: validate project exists
-        proj = await db.get(Project, project_id)
+        # Step 1 — tenant gate 1: the project must exist AND belong to the
+        # uploader. Checking existence alone let any authenticated user write
+        # into any project by UUID. Same error either way, so the endpoint's
+        # 404 never reveals that a foreign project exists.
+        proj = (
+            await db.execute(
+                select(Project.id).where(
+                    Project.id == project_id, Project.owner_id == uploader_id
+                )
+            )
+        ).scalar_one_or_none()
         if proj is None:
             raise ProjectNotFoundError(f"Project {project_id} not found")
 
@@ -54,8 +63,17 @@ class DocumentIngestionService:
 
         # Steps 3-5: resolve document_id and next version number
         if document_id is not None:
-            # Step 4: new version of existing document
-            doc = await db.get(Document, document_id)
+            # Step 4 — tenant gate 2: the document must belong to THIS project.
+            # Without it, a version could be appended to another tenant's
+            # document (or to the same owner's document under the wrong project).
+            doc = (
+                await db.execute(
+                    select(Document).where(
+                        Document.id == document_id,
+                        Document.project_id == project_id,
+                    )
+                )
+            ).scalar_one_or_none()
             if doc is None:
                 raise DocumentNotFoundError(f"Document {document_id} not found")
 
@@ -93,7 +111,9 @@ class DocumentIngestionService:
             next_version_number = 1
 
         # Step 6: persist file to storage
-        storage_path = self._storage.save(file_bytes, project_id, document_id, file_name)
+        storage_path = self._storage.save(
+            file_bytes, project_id, document_id, next_version_number, file_name
+        )
 
         # Step 7: insert DocumentVersion with status PENDING
         version = DocumentVersion(

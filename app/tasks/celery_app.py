@@ -120,3 +120,84 @@ async def _process(version_id: uuid.UUID) -> None:
 @celery_app.task(name="tasks.process_document_version", bind=True, max_retries=0)
 def process_document_version(self, version_id: str) -> None:
     asyncio.run(_process(uuid.UUID(version_id)))
+
+
+ANALYSIS_MAX_RETRIES = 2
+ANALYSIS_RETRY_BASE_SECONDS = 30
+
+
+async def _analyze(
+    report_id: uuid.UUID,
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    top_k: int,
+    analysis_mode: str,
+    retry_on_transient: bool,
+) -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.services.continuity_analysis_service import ContinuityAnalysisService
+
+    # Same NullPool rationale as _process: one fresh event loop per invocation.
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    TaskSession = async_sessionmaker(
+        engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
+    )
+    try:
+        # Built here, not at module import, so the Gemini client is never
+        # inherited across the prefork fork().
+        service = ContinuityAnalysisService()
+        async with TaskSession() as db:
+            await service.run_analysis(
+                report_id=report_id,
+                project_id=project_id,
+                version_id=version_id,
+                top_k=top_k,
+                analysis_mode=analysis_mode,
+                db=db,
+                retry_on_transient=retry_on_transient,
+            )
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(
+    name="tasks.run_continuity_analysis", bind=True, max_retries=ANALYSIS_MAX_RETRIES
+)
+def run_continuity_analysis(
+    self,
+    report_id: str,
+    project_id: str,
+    version_id: str,
+    top_k: int,
+    analysis_mode: str,
+) -> None:
+    from app.services.continuity_analysis_service import (
+        ReportNotFoundError,
+        is_transient_llm_error,
+    )
+
+    try:
+        asyncio.run(
+            _analyze(
+                uuid.UUID(report_id),
+                uuid.UUID(project_id),
+                uuid.UUID(version_id),
+                top_k,
+                analysis_mode,
+                retry_on_transient=self.request.retries < self.max_retries,
+            )
+        )
+    except ReportNotFoundError:
+        # Deleted between enqueue and execution — nothing to analyze or retry.
+        logger.warning("AnalysisReport %s vanished before execution", report_id)
+    except Exception as exc:
+        # run_analysis has already persisted PENDING (retry coming) or FAILED.
+        if is_transient_llm_error(exc) and self.request.retries < self.max_retries:
+            raise self.retry(
+                exc=exc,
+                countdown=ANALYSIS_RETRY_BASE_SECONDS * 2 ** self.request.retries,
+            )
+        logger.exception("Analysis failed for report %s", report_id)
+        raise

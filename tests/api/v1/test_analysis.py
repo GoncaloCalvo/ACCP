@@ -3,11 +3,10 @@ Analysis endpoint tests.
 
 Covers:
   POST /api/v1/analyze — auth guard, 202 PENDING trigger, 409 version-not-ready,
-                         ownership enforcement, schema validation, background task dispatch
+                         ownership enforcement, schema validation, Celery task dispatch
   GET  /api/v1/analyze/{report_id} — auth guard, report retrieval, cross-user isolation
 """
 import uuid
-from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
@@ -89,13 +88,9 @@ async def alice_ready_version(
 
 
 @pytest.fixture
-def mock_analysis_bg():
-    """Patches the background coroutine so no real DB/Gemini work runs in tests."""
-    with patch(
-        "app.api.v1.endpoints.analysis._run_analysis_background",
-        new_callable=AsyncMock,
-    ) as m:
-        yield m
+def mock_analysis_bg(mock_analysis_task):
+    """The Celery analysis task, patched autouse in conftest.py."""
+    return mock_analysis_task
 
 
 def _analysis_body(project_id: str, document_id: str, version_id: str) -> dict:
@@ -225,7 +220,7 @@ class TestSubmitAnalysis:
         )
         assert resp.status_code == 404
 
-    async def test_background_task_is_enqueued(
+    async def test_analysis_is_enqueued_to_celery_with_string_args(
         self,
         async_client: AsyncClient,
         auth_headers: dict,
@@ -233,7 +228,9 @@ class TestSubmitAnalysis:
         alice_ready_version: dict,
         mock_analysis_bg,
     ):
-        await async_client.post(
+        """Analysis runs in the worker, not the API process. Args must be plain
+        strings/ints — Celery's JSON serializer cannot carry a uuid.UUID."""
+        resp = await async_client.post(
             "/api/v1/analyze",
             headers=auth_headers,
             json=_analysis_body(
@@ -242,7 +239,32 @@ class TestSubmitAnalysis:
                 alice_ready_version["version_id"],
             ),
         )
-        mock_analysis_bg.assert_awaited_once()
+        mock_analysis_bg.delay.assert_called_once_with(
+            report_id=resp.json()["report_id"],
+            project_id=alice_project["id"],
+            version_id=alice_ready_version["version_id"],
+            top_k=15,
+            analysis_mode="FULL",
+        )
+
+    async def test_rejected_request_enqueues_nothing(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_version: dict,  # no extracted_text → 409
+        mock_analysis_bg,
+    ):
+        await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_version["document_id"],
+                alice_version["version_id"],
+            ),
+        )
+        mock_analysis_bg.delay.assert_not_called()
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

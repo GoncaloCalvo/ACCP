@@ -110,6 +110,9 @@ export interface ConflictCard {
   offending_location: string;
   explanation: string;
   suggested_fix: string;
+  /** Server-computed: was offending_passage found in the draft? Absent on
+   *  reports created before the check existed — treat as "not checked". */
+  passage_verified?: boolean;
 }
 
 export interface ReportPayload {

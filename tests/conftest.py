@@ -166,11 +166,17 @@ async def async_client(db_connection) -> AsyncGenerator[AsyncClient, None]:
 
 @pytest.fixture
 def mock_genai():
-    """Deterministic 768-dim stub + valid JSON analysis response — no network calls."""
-    _embedding = [0.01] * 768
+    """Stubs the google-genai client with a valid JSON response — no network calls.
 
-    _embed_fn = MagicMock(return_value={"embedding": _embedding})
+    Patches the **import site** (`...continuity_analysis_service.genai`) rather
+    than `google.genai`, matching the convention used for the Celery task mocks:
+    the service binds `genai` at import, so patching the origin module would not
+    affect the name the service actually calls.
 
+    The response text is a *complete, schema-valid* AnalysisReportPayload. It has
+    to be, now that `_parse_llm_response` validates types rather than just
+    checking that keys exist.
+    """
     _llm_response = MagicMock()
     _llm_response.text = (
         '{"summary":"No conflicts detected.","conflicts":[],'
@@ -179,21 +185,17 @@ def mock_genai():
     _llm_response.usage_metadata.prompt_token_count = 120
     _llm_response.usage_metadata.candidates_token_count = 40
 
-    _model_instance = MagicMock()
-    _model_instance.generate_content.return_value = _llm_response
+    _client_instance = MagicMock()
+    _client_instance.models.generate_content.return_value = _llm_response
 
-    with (
-        patch("google.generativeai.embed_content", _embed_fn),
-        patch(
-            "google.generativeai.GenerativeModel",
-            MagicMock(return_value=_model_instance),
-        ),
+    with patch(
+        "app.services.continuity_analysis_service.genai.Client",
+        MagicMock(return_value=_client_instance),
     ):
         yield {
-            "embed_content": _embed_fn,
-            "model": _model_instance,
+            "client": _client_instance,
+            "generate_content": _client_instance.models.generate_content,
             "response": _llm_response,
-            "embedding": _embedding,
         }
 
 
@@ -208,6 +210,15 @@ def mock_celery_task():
         "app.services.document_ingestion_service.process_document_version"
     ) as _mock:
         _mock.delay.return_value = MagicMock(id="fake-celery-task-id")
+        yield _mock
+
+
+@pytest.fixture(autouse=True)
+def mock_analysis_task():
+    """Patches the analysis task at its import site in the endpoint, so
+    POST /analyze never needs a Redis broker or a worker."""
+    with patch("app.api.v1.endpoints.analysis.run_continuity_analysis") as _mock:
+        _mock.delay.return_value = MagicMock(id="fake-analysis-task-id")
         yield _mock
 
 
@@ -261,6 +272,21 @@ async def alice_project(
         "/api/v1/projects",
         json={"name": "Alice Test Project", "description": "Default test project"},
         headers=auth_headers,
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+@pytest_asyncio.fixture
+async def bob_project(
+    async_client: AsyncClient, auth_headers_bob: dict[str, str]
+) -> dict:
+    """A project owned by Bob — gives cross-tenant write tests a *valid* project
+    to name, so the ownership gate is what's under test rather than existence."""
+    resp = await async_client.post(
+        "/api/v1/projects",
+        json={"name": "Bob Test Project", "description": "Second tenant project"},
+        headers=auth_headers_bob,
     )
     assert resp.status_code == 201, resp.text
     return resp.json()
