@@ -25,7 +25,7 @@ to `http://localhost:8000`.
 
 ```bash
 npm install        # install dependencies
-npm run dev        # Vite dev server with HMR → http://localhost:5173
+npm run dev -- --port 3000   # Vite dev server with HMR → http://localhost:3000 (or run the whole stack: docker compose up -d --build)
 npm run build      # production build to dist/
 npm run preview    # preview the production build
 npx tsc -b --noEmit  # type-check only
