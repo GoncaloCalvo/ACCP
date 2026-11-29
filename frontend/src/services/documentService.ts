@@ -2,6 +2,7 @@ import { axiosInstance } from './axiosInstance';
 import type {
   DocumentListItem,
   DocumentListResponse,
+  DocumentText,
   DocumentUploadResponse,
 } from '../types/api';
 
@@ -12,6 +13,14 @@ export const documentService = {
       `/projects/${projectId}/documents`,
     );
     return data.items;
+  },
+
+  /** The extracted plain text of one version (what the analysis read). */
+  async getVersionText(documentId: string, versionId: string): Promise<DocumentText> {
+    const { data } = await axiosInstance.get<DocumentText>(
+      `/documents/${documentId}/versions/${versionId}/text`,
+    );
+    return data;
   },
 
   /**

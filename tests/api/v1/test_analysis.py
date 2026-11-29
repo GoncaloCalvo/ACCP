@@ -335,6 +335,12 @@ class TestGetReport:
         )
         assert data["report_id"] == report_id
         assert data["status"] == "PENDING"
+        # MDD v1.10.0: the report names the version it analyzed.
+        assert data["project_id"] == alice_project["id"]
+        assert data["document_id"] == alice_ready_version["document_id"]
+        assert data["version_id"] == alice_ready_version["version_id"]
+        assert data["version_number"] == alice_ready_version["version_number"]
+        assert data["document_title"] == "Analysis Ready Target"
 
     async def test_nonexistent_report_returns_404(
         self, async_client: AsyncClient, auth_headers: dict
@@ -366,3 +372,76 @@ class TestGetReport:
             f"/api/v1/analyze/{report_id}", headers=auth_headers_bob
         )
         assert resp.status_code == 404
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# GET /api/v1/projects — last_report summary (MDD v1.11.0)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class TestProjectListLastReport:
+    async def test_pending_report_has_no_counts(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_ready_version: dict,
+        mock_analysis_bg,
+    ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_ready_version["document_id"],
+                alice_ready_version["version_id"],
+            ),
+        )
+        report_id = resp.json()["report_id"]
+
+        items = (await async_client.get("/api/v1/projects", headers=auth_headers)).json()["items"]
+        last = next(i for i in items if i["id"] == alice_project["id"])["last_report"]
+
+        assert last["report_id"] == report_id
+        assert last["status"] == "PENDING"
+        assert last["document_title"] == "Analysis Ready Target"
+        assert last["conflict_count"] is None
+        assert last["highest_severity"] is None
+
+    async def test_complete_report_counts_conflicts_and_takes_worst_severity(
+        self,
+        async_client: AsyncClient,
+        auth_headers: dict,
+        alice_project: dict,
+        alice_ready_version: dict,
+        mock_analysis_bg,
+        db_connection,
+    ):
+        resp = await async_client.post(
+            "/api/v1/analyze",
+            headers=auth_headers,
+            json=_analysis_body(
+                alice_project["id"],
+                alice_ready_version["document_id"],
+                alice_ready_version["version_id"],
+            ),
+        )
+        report_id = resp.json()["report_id"]
+        payload = (
+            '{"summary": "s", "warnings": [], "suggestions": [], "rules_evaluated": 1,'
+            ' "analysis_mode": "FULL", "conflicts": [{"severity": "LOW"}, {"severity": "HIGH"}]}'
+        )
+        await db_connection.execute(
+            text(
+                "UPDATE analysis_reports SET status = 'COMPLETE', "
+                "report_payload = CAST(:p AS JSONB) WHERE id = :rid"
+            ),
+            {"p": payload, "rid": report_id},
+        )
+
+        items = (await async_client.get("/api/v1/projects", headers=auth_headers)).json()["items"]
+        last = next(i for i in items if i["id"] == alice_project["id"])["last_report"]
+
+        assert last["status"] == "COMPLETE"
+        assert last["conflict_count"] == 2
+        assert last["highest_severity"] == "HIGH"

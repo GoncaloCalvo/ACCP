@@ -2,8 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Red Pencil tokens (dark). See tailwind.config.js for the names.
+   Every text colour passes 4.5:1 on both --desk and --sheet. */
+:root {
+  --desk: 20 17 13;     /* #14110D */
+  --sheet: 29 25 20;    /* #1D1914 */
+  --edge: 52 45 36;     /* #342D24 */
+  --stack: 10 8 6;      /* #0A0806 */
+  --ink: 236 228 212;   /* #ECE4D4 */
+  --ink2: 168 156 136;  /* #A89C88 */
+  --line: 58 50 41;     /* #3A3229 */
+  --faint: 92 82 68;    /* #5C5244 */
+  --red: 226 93 74;     /* #E25D4A */
+  --blue: 134 169 222;  /* #86A9DE */
+  --stet: 110 100 86;   /* #6E6456 */
+  color-scheme: dark;
+}
+
 @layer base {
   body {
-    @apply bg-slate-950;
+    @apply bg-desk text-ink font-serif antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--blue));
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  /* Small uppercase mono label: rule codes, section kickers, severities. */
+  .label {
+    @apply font-mono text-[11px] font-medium uppercase leading-tight tracking-[0.09em];
+  }
+  /* Text-only action, e.g. "Copy fix", "Stet". 44px tall for touch. */
+  .text-action {
+    @apply label inline-flex min-h-[44px] cursor-pointer items-center bg-transparent p-0 text-ink
+      underline decoration-faint underline-offset-[5px] hover:text-redpen hover:decoration-current;
+  }
+  /* Square outlined button. */
+  .btn {
+    @apply inline-flex min-h-[44px] cursor-pointer items-center border border-ink px-[18px] font-mono
+      text-xs font-medium uppercase tracking-[0.08em] text-ink no-underline
+      hover:bg-ink hover:text-sheet disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-solid {
+    @apply btn bg-ink text-sheet hover:border-redpen hover:bg-redpen hover:text-sheet;
   }
 }

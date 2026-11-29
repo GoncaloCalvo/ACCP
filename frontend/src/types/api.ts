@@ -1,9 +1,24 @@
 // ── Projects ─────────────────────────────────────────────────────────────────
 
+/** A project's newest analysis report, as summarized in GET /projects (MDD v1.11.0). */
+export interface ProjectLastReport {
+  report_id: string;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETE' | 'FAILED';
+  document_title: string;
+  /** null unless status is COMPLETE. */
+  conflict_count: number | null;
+  highest_severity: Severity | null;
+  created_at: string;
+}
+
 export interface ProjectListItem {
   id: string;
   name: string;
+  description: string | null;
+  created_at: string;
   document_count: number;
+  active_rule_count: number;
+  last_report: ProjectLastReport | null;
 }
 
 export interface ProjectListResponse {
@@ -58,6 +73,14 @@ export interface DocumentListResponse {
   total: number;
 }
 
+/** Returned by GET /documents/:id/versions/:version_id/text */
+export interface DocumentText {
+  version_id: string;
+  version_number: number;
+  extracted_text: string | null;
+  character_count: number;
+}
+
 // ── Rules ─────────────────────────────────────────────────────────────────────
 
 export interface Rule {
@@ -96,16 +119,19 @@ export interface RuleUpdatePayload {
 
 // ── Analysis / Reports ────────────────────────────────────────────────────────
 
-/** Shape of each conflict card as emitted by the Gemini analysis LLM. */
+export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+/** One conflict, as validated by app/schemas/report_payload.py (Conflict). */
 export interface ConflictCard {
-  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  severity: Severity;
   conflict_type:
     | 'DIRECT_CONTRADICTION'
     | 'LOGICAL_INCONSISTENCY'
     | 'ORPHANED_REFERENCE'
     | 'AMBIGUITY'
     | 'RETCON';
-  rule_key: string;
+  rule_key: string | null;
+  rule_text?: string | null;
   offending_passage: string;
   offending_location: string;
   explanation: string;
@@ -115,12 +141,27 @@ export interface ConflictCard {
   passage_verified?: boolean;
 }
 
+/** A quality issue that is not a rule violation (AnalysisWarning). */
+export interface ReportWarning {
+  severity: 'WARNING';
+  conflict_type: string;
+  description: string;
+  offending_location?: string | null;
+}
+
+/** A proposed addition to the rule set (Suggestion). */
+export interface ReportSuggestion {
+  type: 'ENRICHMENT' | 'CLARIFICATION' | 'NEW_RULE';
+  description: string;
+}
+
 export interface ReportPayload {
   summary: string;
   conflicts: ConflictCard[];
-  warnings: string[];
-  suggestions: string[];
+  warnings: ReportWarning[];
+  suggestions: ReportSuggestion[];
   rules_evaluated: number;
+  analysis_mode?: string;
 }
 
 /** Returned by POST /analyze (202) */
@@ -134,9 +175,15 @@ export interface Report {
   report_id: string;
   // DB state machine: PENDING → RUNNING → COMPLETE | FAILED
   status: 'PENDING' | 'RUNNING' | 'COMPLETE' | 'FAILED';
-  report?: ReportPayload;
+  /** What was analyzed (MDD v1.10.0). */
+  project_id: string;
+  document_id: string;
+  document_title: string;
+  version_id: string;
+  version_number: number;
+  report?: ReportPayload | null;
   created_at: string;
-  completed_at?: string;
+  completed_at?: string | null;
 }
 
 export interface AnalysisRequest {

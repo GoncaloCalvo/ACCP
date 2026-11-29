@@ -1,6 +1,31 @@
 # Automated Content Continuity Pipeline (ACCP)
-## Master Design Document (MDD) — v1.9.0
+## Master Design Document (MDD) — v1.11.0
 **Status:** Authoritative Source of Truth | **Audience:** AI Coding Agents & Senior Engineers
+
+> **Changelog v1.11.0 (2026-11-29):** **`GET /projects` list items describe each project's state.**
+> Additive only. Each item gains `description`, `created_at`, `active_rule_count` and `last_report`
+> (the newest analysis report in the project, or `null`): `report_id`, `status`,
+> `document_title`, `conflict_count`, `highest_severity`, `created_at`.
+> - Why: the redesigned dashboard is a list of rows, one per project, each showing its latest
+>   analysis (status, marks found, when). Without this the SPA would need one request per project.
+> - `conflict_count` / `highest_severity` are derived from `report_payload.conflicts` on read; both
+>   are `null` unless the report is `COMPLETE`. No schema change.
+> - Latest report per project is one `DISTINCT ON (project_id)` query over the page's project ids,
+>   not a query per row.
+
+> **Changelog v1.10.0 (2026-11-29):** **`GET /analyze/{report_id}` names what was analyzed.**
+> Additive only: five fields are added to the response; nothing is removed or renamed.
+> - `project_id`, `document_id`, `document_title`, `version_id`, `version_number` identify the
+>   document version the report was run against (from `analysis_reports.target_version_id`).
+> - Why: the redesigned SPA report page renders the analyzed chapter as a page with each conflict
+>   marked in place. That needs the version's text (`GET /documents/{document_id}/versions/
+>   {version_id}/text`), and the report previously gave the client no way to find it. It also lets
+>   the page title the report and offer "Re-run analysis" (a `POST /analyze` needs both ids).
+> - **Pinned `kombu==5.4.2`** (§2.2). `celery==5.4.0` accepts any `kombu<6`, so a fresh image build
+>   resolved kombu 5.7.0, which requires redis-py ≥ 6.1 and raised `VersionMismatch` on every
+>   `.delay()` — uploads 500'd after committing the version row. A transitive pin, not a code change.
+> - No schema change: `target_version_id` is `NOT NULL`, so the join to `document_versions` and
+>   `documents` always resolves. The owner check is unchanged (join through `projects`).
 
 > **Changelog v1.9.0 (2026-10-17):** **Grounding check on `offending_passage`, and retry-aware
 > terminal states.** No API contract change — one field is *added* to each conflict object.
@@ -331,6 +356,7 @@ alembic==1.13.1
 pydantic==2.13.4
 pydantic-settings==2.3.1
 celery[redis]==5.4.0
+kombu==5.4.2
 redis==5.0.6
 chromadb==0.5.3
 google-genai==2.19.0
@@ -588,7 +614,25 @@ grant_type=password&username=dev@example.com&password=SecurePass123!
 #### `GET /projects`
 ```json
 // Response 200
-{ "items": [{ "id": "...", "name": "...", "document_count": 14 }], "total": 1, "page": 1, "page_size": 20 }
+{
+  "items": [{
+    "id": "...",
+    "name": "...",
+    "description": "Main RPG continuity project",
+    "created_at": "...",
+    "document_count": 14,
+    "active_rule_count": 87,
+    "last_report": {
+      "report_id": "uuid",
+      "status": "COMPLETE",
+      "document_title": "Chapter 7: The Salt Road",
+      "conflict_count": 2,
+      "highest_severity": "CRITICAL",
+      "created_at": "..."
+    }
+  }],
+  "total": 1, "page": 1, "page_size": 20
+}
 ```
 
 #### `GET /projects/{project_id}`
@@ -725,6 +769,11 @@ Response 202:
 {
   "report_id": "uuid",
   "status": "COMPLETE",
+  "project_id": "uuid",
+  "document_id": "uuid",
+  "document_title": "Chapter 7: The Salt Road",
+  "version_id": "uuid",
+  "version_number": 3,
   "report": {
     "summary": "3 critical conflicts detected.",
     "conflicts": [

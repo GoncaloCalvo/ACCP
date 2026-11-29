@@ -15,6 +15,7 @@ from app.schemas.document import DocumentListItem, DocumentListResponse
 from app.schemas.project import (
     ProjectCreate,
     ProjectDetailResponse,
+    ProjectLastReport,
     ProjectListItem,
     ProjectListResponse,
     ProjectResponse,
@@ -58,20 +59,43 @@ async def list_projects(
     )
     total = total_result.scalar_one()
 
+    doc_count = (
+        select(func.count(Document.id))
+        .where(Document.project_id == Project.id)
+        .correlate(Project)
+        .scalar_subquery()
+    )
+    rule_count = (
+        select(func.count(ContinuityRule.id))
+        .where(
+            ContinuityRule.project_id == Project.id,
+            ContinuityRule.is_active.is_(True),
+        )
+        .correlate(Project)
+        .scalar_subquery()
+    )
     stmt = (
-        select(Project, func.count(Document.id).label("document_count"))
-        .outerjoin(Document, Document.project_id == Project.id)
+        select(Project, doc_count.label("document_count"), rule_count.label("rule_count"))
         .where(Project.owner_id == user_id)
-        .group_by(Project.id)
         .order_by(Project.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
     rows = (await db.execute(stmt)).all()
 
+    last_reports = await _latest_reports([project.id for project, _, _ in rows], db)
+
     items = [
-        ProjectListItem(id=project.id, name=project.name, document_count=doc_count)
-        for project, doc_count in rows
+        ProjectListItem(
+            id=project.id,
+            name=project.name,
+            description=project.description,
+            created_at=project.created_at,
+            document_count=docs,
+            active_rule_count=rules,
+            last_report=last_reports.get(project.id),
+        )
+        for project, docs, rules in rows
     ]
     return ProjectListResponse(items=items, total=total, page=page, page_size=page_size)
 
@@ -199,3 +223,38 @@ async def list_reports(
         for report, title in rows
     ]
     return ReportListResponse(items=items, total=len(items))
+
+
+_SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
+
+async def _latest_reports(
+    project_ids: list[uuid.UUID], db: DbSession
+) -> dict[uuid.UUID, ProjectLastReport]:
+    """Newest report per project, in ONE query (DISTINCT ON), for a page of projects."""
+    if not project_ids:
+        return {}
+    result = await db.execute(
+        select(AnalysisReport, Document.title)
+        .join(DocumentVersion, DocumentVersion.id == AnalysisReport.target_version_id)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .where(AnalysisReport.project_id.in_(project_ids))
+        .distinct(AnalysisReport.project_id)
+        .order_by(AnalysisReport.project_id, AnalysisReport.created_at.desc())
+    )
+    out: dict[uuid.UUID, ProjectLastReport] = {}
+    for report, title in result.all():
+        conflicts = None
+        if report.status == "COMPLETE" and isinstance(report.report_payload, dict):
+            raw = report.report_payload.get("conflicts")
+            conflicts = raw if isinstance(raw, list) else []
+        severities = {c.get("severity") for c in conflicts or [] if isinstance(c, dict)}
+        out[report.project_id] = ProjectLastReport(
+            report_id=report.id,
+            status=report.status,
+            document_title=title,
+            conflict_count=None if conflicts is None else len(conflicts),
+            highest_severity=next((s for s in _SEVERITY_ORDER if s in severities), None),
+            created_at=report.created_at,
+        )
+    return out

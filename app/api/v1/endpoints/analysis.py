@@ -89,23 +89,31 @@ async def get_report(
     user_id: CurrentUserId,
 ) -> AnalysisReportResponse:
     result = await db.execute(
-        select(AnalysisReport)
+        select(AnalysisReport, DocumentVersion, Document)
         .join(Project, Project.id == AnalysisReport.project_id)
+        .join(DocumentVersion, DocumentVersion.id == AnalysisReport.target_version_id)
+        .join(Document, Document.id == DocumentVersion.document_id)
         .where(
             AnalysisReport.id == report_id,
             Project.owner_id == user_id,
         )
     )
-    report = result.scalar_one_or_none()
-    if report is None:
+    row = result.one_or_none()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Analysis report not found or not owned by you.",
         )
+    report, version, document = row
 
     return AnalysisReportResponse(
         report_id=report.id,
         status=report.status,
+        project_id=report.project_id,
+        document_id=document.id,
+        document_title=document.title,
+        version_id=version.id,
+        version_number=version.version_number,
         report=report.report_payload,
         created_at=report.created_at,
         completed_at=report.completed_at,

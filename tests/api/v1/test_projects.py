@@ -195,6 +195,26 @@ class TestProjectIsolation:
         assert "page_size" in data
         assert isinstance(data["total"], int)
 
+    async def test_list_items_describe_project_state(
+        self, async_client: AsyncClient, auth_headers: dict
+    ):
+        # MDD v1.11.0: description, created_at, rule count, last report.
+        await async_client.post(
+            "/api/v1/projects",
+            json={"name": "State Project", "description": "A saga"},
+            headers=auth_headers,
+        )
+
+        resp = await async_client.get("/api/v1/projects", headers=auth_headers)
+
+        assert resp.status_code == 200
+        item = next(i for i in resp.json()["items"] if i["name"] == "State Project")
+        assert item["description"] == "A saga"
+        assert item["created_at"]
+        assert item["document_count"] == 0
+        assert item["active_rule_count"] == 0
+        assert item["last_report"] is None
+
     async def test_detail_view_returns_document_and_rule_counts(
         self, async_client: AsyncClient, auth_headers: dict
     ):
