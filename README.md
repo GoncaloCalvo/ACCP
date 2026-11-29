@@ -2,7 +2,9 @@
 
 > Async FastAPI pipeline that detects continuity drift in versioned documents using vector search + LLM analysis (Gemini, ChromaDB, Celery).
 
-A production-grade backend pipeline that detects continuity drift in versioned design documents using semantic vector search and LLM-powered conflict analysis. Built to demonstrate async pipeline architecture, vector retrieval, and LLM orchestration at scale.
+A production-grade backend pipeline that detects continuity drift in versioned design documents using semantic vector search and LLM-powered conflict analysis, with a React app that hands the draft back marked up like a copy editor would. Built to demonstrate async pipeline architecture, vector retrieval, and LLM orchestration at scale.
+
+![A continuity report: the chapter laid out as a page, two passages underlined in red with numbered marks, and margin notes giving the broken rule, the explanation and a suggested fix](docs/screenshots/report-marks.png)
 
 ---
 
@@ -17,6 +19,19 @@ ACCP solves this by combining three capabilities:
 - **LLM-powered analysis** that compares new drafts against canonical project rules and returns structured JSON reports identifying conflicts, warnings, and suggestions — categorized by severity and conflict type
 
 A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and — on demand — runs the draft against the project's continuity rules through a Gemini chat model (configurable via `GEMINI_LLM_MODEL`; default `gemini-2.5-flash-lite`), returning a structured report with passage-level citations and suggested fixes.
+
+---
+
+## The App
+
+The frontend treats a report the way a copy editor treats a manuscript. The analysed chapter is shown as a page; every conflict is underlined **in place** with a numbered mark, and its note sits in the margin: the rule it breaks, why, and a suggested fix in blue pencil. Severity is drawn as the underline's *style* (double = critical, solid = high, dashed = medium, dotted = low), so it never relies on colour alone. A quote the model cites that can't be found word for word in the draft is listed separately as "Not found in this draft" rather than pinned to the wrong sentence. The matcher mirrors the backend's grounding check, so the two always agree.
+
+| | |
+|---|---|
+| ![Report header: chapter title, editor's note summary, and a tally of marks by severity](docs/screenshots/report-header.png) | ![Project workspace: manuscripts and reports on the left, the rulebook on the right](docs/screenshots/workspace.png) |
+| **Report**: the model's summary as an editor's note, with marks counted by severity | **Workspace**: upload chapters, run analyses, keep the rulebook |
+| ![Dashboard: one row per project with its latest analysis status](docs/screenshots/dashboard.png) | ![Sign-in page with a marked-up example sentence](docs/screenshots/login.png) |
+| **Dashboard**: each project's latest analysis at a glance | **Sign in** |
 
 ---
 
@@ -38,6 +53,7 @@ A document author uploads a new draft. The pipeline ingests it, extracts text, g
 | Config | Pydantic BaseSettings | v2 |
 | Testing | pytest + pytest-asyncio + httpx | — |
 | Containerization | Docker + Docker Compose | — |
+| Frontend | React + TypeScript + Vite + Tailwind CSS | 19 / 6 / 8 / 3 |
 
 Embedding vectors are 3072-dimensional (`gemini-embedding-001`, called via the v1 REST `embedContent` endpoint). ChromaDB infers this automatically from the first upsert — no manual dimension configuration required.
 
