@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { reportService } from '@services/reportService';
 import type { Report } from '@/types/api';
 
@@ -9,50 +9,58 @@ interface ReportPollerResult {
   loading: boolean;
 }
 
+const POLL_INTERVAL_MS = 2000;
+
+interface PollState {
+  /** Which report this state belongs to. */
+  id: string;
+  report: Report | null;
+  error: string | null;
+}
+
+/**
+ * Polls GET /analyze/:id every 2s until the report is COMPLETE or FAILED (or a
+ * request fails), then stops. Results are tagged with the report id, so when
+ * `reportId` changes the previous report is ignored and "loading" is derived,
+ * with no state reset inside the effect.
+ */
 export function useReportPoller(reportId: string | null): ReportPollerResult {
-  const [report, setReport] = useState<Report | null>(null);
-  const [status, setStatus] = useState<Report['status'] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [state, setState] = useState<PollState | null>(null);
 
   useEffect(() => {
     if (!reportId) return;
-
-    setLoading(true);
-    setError(null);
-    setReport(null);
-    setStatus(null);
-
-    const clear = () => {
-      if (intervalRef.current !== null) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
+    let stopped = false;
+    // A function declaration (hoisted) so poll() can call it; it only ever runs
+    // after `timer` below is initialised, because poll() awaits before stopping.
+    function stop() {
+      stopped = true;
+      clearInterval(timer);
+    }
 
     const poll = async () => {
       try {
         const data = await reportService.getDetails(reportId);
-        setReport(data);
-        setStatus(data.status);
-        setLoading(false);
-        if (data.status === 'COMPLETE' || data.status === 'FAILED') {
-          clear();
-        }
+        if (stopped) return;
+        setState({ id: reportId, report: data, error: null });
+        if (data.status === 'COMPLETE' || data.status === 'FAILED') stop();
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Polling failed.');
-        setLoading(false);
-        clear();
+        if (stopped) return;
+        const error = err instanceof Error ? err.message : 'Polling failed.';
+        setState((prev) => ({ id: reportId, report: prev?.id === reportId ? prev.report : null, error }));
+        stop();
       }
     };
 
-    // Assign interval before first poll so clear() inside poll() can find it
-    intervalRef.current = setInterval(() => { void poll(); }, 2000);
+    const timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
     void poll();
-
-    return clear;
+    return stop;
   }, [reportId]);
 
-  return { report, status, error, loading };
+  const current = state && state.id === reportId ? state : null;
+  return {
+    report: current?.report ?? null,
+    status: current?.report?.status ?? null,
+    error: current?.error ?? null,
+    loading: reportId !== null && current === null,
+  };
 }

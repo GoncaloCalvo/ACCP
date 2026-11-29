@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useProject } from '@contexts/ProjectContext';
+import { useProject } from '@contexts/useProject';
 import { projectService } from '@services/projectService';
 import { TopBar } from '@components/layout/TopBar';
 import { SEVERITY_LABEL, SWATCH } from '@components/report/marks';

@@ -1,26 +1,12 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
+import { ProjectContext, type ProjectContextValue } from './useProject';
 import { projectService } from '../services/projectService';
 import type { ProjectDetail } from '../types/api';
-
-interface ProjectContextValue {
-  activeProject: ProjectDetail | null;
-  isLoadingProject: boolean;
-  projectError: string | null;
-  /** Fetch project from backend and set as active workspace. */
-  loadProject: (projectId: string) => Promise<void>;
-  /** Directly set active project id + name (for pages that already hold the data). */
-  setActiveProject: (id: string, name: string) => void;
-  clearActiveProject: () => void;
-}
-
-const ProjectContext = createContext<ProjectContextValue | null>(null);
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const [activeProject, setActiveProjectState] = useState<ProjectDetail | null>(null);
@@ -82,10 +68,4 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   );
 
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
-}
-
-export function useProject(): ProjectContextValue {
-  const ctx = useContext(ProjectContext);
-  if (!ctx) throw new Error('useProject must be used within ProjectProvider');
-  return ctx;
 }

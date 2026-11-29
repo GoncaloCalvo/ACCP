@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useProject } from '@contexts/ProjectContext';
+import { useProject } from '@contexts/useProject';
 import { useReportPoller } from '@hooks/useReportPoller';
 import { documentService } from '@services/documentService';
 import { reportService } from '@services/reportService';

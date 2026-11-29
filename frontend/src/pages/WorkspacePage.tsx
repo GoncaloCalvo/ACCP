@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useProject } from '@contexts/ProjectContext';
+import { useProject } from '@contexts/useProject';
 import { TopBar } from '@components/layout/TopBar';
 import { RulesPanel } from '@components/workspace/RulesPanel';
 import { ManuscriptsPanel } from '@components/workspace/ManuscriptsPanel';

@@ -1,22 +1,14 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
+import { AuthContext } from './useAuth';
 import type { AuthState, AuthTokenPayload } from '../types/auth';
 
 const TOKEN_STORAGE_KEY = 'accp_auth_token';
-
-interface AuthContextValue extends AuthState {
-  login:  (token: string) => void;
-  logout: () => void;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
 
 function decodeTokenPayload(token: string): AuthTokenPayload | null {
   try {
@@ -80,10 +72,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-  return ctx;
 }
