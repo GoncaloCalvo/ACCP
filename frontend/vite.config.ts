@@ -18,9 +18,12 @@ export default defineConfig({
     },
   },
   server: {
+    // Docker (docker-compose `frontend`): file events don't cross a host bind
+    // mount, so poll; and the API is reached by service name, not localhost.
+    watch: process.env.VITE_USE_POLLING === 'true' ? { usePolling: true, interval: 300 } : undefined,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000',
         changeOrigin: true,
       },
     },

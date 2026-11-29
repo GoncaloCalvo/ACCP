@@ -45,62 +45,76 @@ Embedding vectors are 3072-dimensional (`gemini-embedding-001`, called via the v
 
 ## Architecture
 
-The core design principle is a strict separation between the synchronous HTTP layer and the asynchronous processing layer. The FastAPI gateway never blocks on expensive work — text extraction, embedding generation, and ChromaDB indexing are all offloaded to Celery workers via Redis.
+The core design principle is a strict separation between the synchronous HTTP layer and the asynchronous processing layer. The FastAPI gateway never blocks on expensive work: text extraction, embedding generation, ChromaDB indexing **and LLM analysis** all run in Celery workers, dispatched through Redis. PostgreSQL is the single source of truth for job state. The API writes a `PENDING` row, the worker advances its `status`, and the client polls that row.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                          HTTP REQUEST PATH                               │
 │                                                                          │
-│  CLIENT                                                                  │
-│    │  HTTP Multipart / JSON                                              │
-│    ▼                                                                     │
-│  ┌─────────────────────────┐                                             │
-│  │    FastAPI Gateway       │  JWT auth · request validation · routing   │
-│  └────────────┬────────────┘                                             │
+│  CLIENT (React SPA)                                                      │
+│    │  HTTP multipart / JSON          ▲  polls status every 2 s           │
+│    ▼                                 │                                   │
+│  ┌─────────────────────────┐         │                                   │
+│  │    FastAPI Gateway       │  JWT auth · validation · tenant checks     │
+│  └────────────┬────────────┘  (non-owned resources → 404, never 403)     │
 │               │                                                          │
-│               │  Immediate: persist file + DB row, return 202            │
-│               │  Enqueue:   process_document_version.delay(version_id)   │
+│               │  1. INSERT row with status = PENDING                     │
+│               │  2. COMMIT   (row must be visible before the worker runs)│
+│               │  3. Enqueue  task.delay(...)  →  return 202 + id         │
 │               ▼                                                          │
 │  ┌─────────────────────────┐                                             │
 │  │      PostgreSQL 16       │  Users · Projects · Documents              │
-│  │                          │  DocumentVersions · AnalysisReports        │
+│  │   (source of truth for   │  DocumentVersions · ContinuityRules        │
+│  │    every job's status)   │  AnalysisReports                           │
 │  └─────────────────────────┘                                             │
 └──────────────────────────────────────────────────────────────────────────┘
                  │
                  │  Redis task queue
                  ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                        ASYNC WORKER LAYER                                │
+│                        ASYNC WORKER LAYER (Celery)                       │
 │                                                                          │
 │  ┌──────────────────────────────────────────────────────────────────┐    │
-│  │  Celery Worker — process_document_version                        │    │
+│  │  tasks.process_document_version                                  │    │
 │  │                                                                  │    │
-│  │  1. TextExtractionService    PDF / DOCX / MD → plaintext         │    │
-│  │  2. VectorizationService     text → 3072-dim embeddings          │    │
-│  │  3. ChromaDB upsert          chunk embeddings indexed by version │    │
-│  │  4. PostgreSQL update        status: PENDING → READY             │    │
+│  │  PENDING → EXTRACTING   read file, PDF / DOCX / MD → plaintext   │    │
+│  │          → VECTORIZING  extracted_text committed first, then     │    │
+│  │                         512-token chunks → 3072-dim embeddings   │    │
+│  │                         → ChromaDB collection doc_{version_id}   │    │
+│  │          → READY        version becomes the document's current   │    │
+│  │  any error → FAILED     (error_message stored)                   │    │
 │  └──────────────────────────────────────────────────────────────────┘    │
 │                                                                          │
 │  ┌──────────────────────────────────────────────────────────────────┐    │
-│  │  Celery Worker — on-demand analysis                              │    │
+│  │  tasks.run_continuity_analysis      (retries: 429 / 5xx only)    │    │
 │  │                                                                  │    │
-│  │  1. Fetch draft text from PostgreSQL                             │    │
-│  │  2. Query ChromaDB: top-K semantically similar rules             │    │
-│  │  3. Augment with top-priority rules from PostgreSQL              │    │
-│  │  4. Build structured prompt → POST to Gemini LLM                 │    │
-│  │  5. Parse JSON response → persist AnalysisReport                 │    │
+│  │  PENDING → RUNNING (committed, so the poller can observe it)     │    │
+│  │   1. Draft text from PostgreSQL                                  │    │
+│  │   2. ChromaDB: top-K similar rules  (candidates only)            │    │
+│  │   3. Re-load from PostgreSQL: is_active + same project           │    │
+│  │      + top-10 priority rules (FULL mode), dedupe, cap at 20      │    │
+│  │   4. Gemini, schema-constrained JSON (response_schema)           │    │
+│  │   5. Validate reply with the same Pydantic model                 │    │
+│  │   6. Grounding: does each quoted passage exist in the draft?     │    │
+│  │      → passage_verified true / false on every conflict           │    │
+│  │  → COMPLETE    report_payload + model + tokens + latency         │    │
+│  │  → PENDING     transient error, retry scheduled (30 s, 60 s)     │    │
+│  │  → FAILED      permanent error, or retries exhausted             │    │
 │  └──────────────────────────────────────────────────────────────────┘    │
 │                                                                          │
-│      ┌─────────────────────────┐     ┌─────────────────────────┐        │
-│      │        ChromaDB          │     │       Gemini API          │        │
-│      │  Embeddings · Search     │     │  LLM + Embeddings         │        │
-│      └─────────────────────────┘     └─────────────────────────┘        │
+│      ┌─────────────────────────┐     ┌─────────────────────────┐         │
+│      │        ChromaDB         │     │       Gemini API        │         │
+│      │  doc_{version_id}       │     │  gemini-embedding-001   │         │
+│      │  rules_{project_id}     │     │  + chat model (LLM)     │         │
+│      └─────────────────────────┘     └─────────────────────────┘         │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Upload flow (non-blocking):** `POST /documents/upload` → validate → persist file + DB row → enqueue Celery task → return `202 Accepted` with `version_id`. The client polls the version status endpoint independently.
+Both user-facing flows use the same **async request–reply** pattern: `202 Accepted` with an id, then poll until a terminal status.
 
-**Analysis flow (on-demand):** `POST /analyze` → create report row → run analysis in Celery → client polls `GET /analyze/{report_id}` until `status: COMPLETE`.
+**Upload flow.** `POST /documents/upload` validates the file type, checks that the caller owns the project (and, for a new version, that the document belongs to it), rejects duplicate content (SHA-256, `409`), stores the file under a version-scoped path, inserts the version as `PENDING`, commits, enqueues `process_document_version`, and returns `202` with `version_id`. The Manuscripts panel re-fetches `GET /projects/{id}/documents` every 2 s **while any version is still in flight** (`PENDING` / `EXTRACTING` / `VECTORIZING`), and stops once every row is `READY` or `FAILED`. "Analyze Continuity" unlocks at `READY`.
+
+**Analysis flow.** `POST /analyze` verifies, in one JOIN, that the version belongs to the document, the project and the caller, and returns `409` if the draft has no extracted text yet. It then inserts the report as `PENDING`, commits, enqueues `run_continuity_analysis`, and returns `202` with `report_id`. The report page polls `GET /analyze/{report_id}` every 2 s and stops on `COMPLETE` or `FAILED`. `FAILED` is only written when no retry follows, because it is terminal for the poller.
 
 ---
 
@@ -211,54 +225,38 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 All other values in `.env.example` match the Docker Compose service defaults and work without modification in development.
 
-### 3. Install dependencies
+### 3. Start everything
 
 ```bash
-pip install -r requirements.txt
+docker compose up -d --build
 ```
 
-### 4. Start infrastructure
+One command brings up the whole stack:
 
-```bash
-docker compose up -d
-```
+| Service | What it is | URL |
+|---|---|---|
+| `frontend` | React SPA (Vite dev server, hot reload) | http://localhost:3000 |
+| `api` | FastAPI | http://localhost:8000 |
+| `worker` | Celery worker (ingestion + analysis) | — |
+| `migrate` | Runs `alembic upgrade head`, then exits | — |
+| `postgres`, `redis`, `chromadb` | Infrastructure | 5432, 6379, 8001 |
 
-This starts PostgreSQL 16, Redis 7, and ChromaDB. Verify all services are healthy:
+Startup is ordered by healthchecks: migrations finish before the API starts, and the frontend
+waits for a healthy API. The first run takes a few minutes (image builds + `npm install`).
+Check status with `docker compose ps`; follow logs with `docker compose logs -f api worker`.
 
-```bash
-docker compose ps
-```
-
-### 5. Apply database migrations
-
-```bash
-alembic upgrade head
-```
-
-Confirm all tables were created:
-
-```bash
-docker compose exec postgres psql -U accp -d accp_db -c "\dt"
-# Expected: users, projects, documents, document_versions, continuity_rules, analysis_reports
-```
+Source is mounted into the containers, so edits apply without rebuilding:
+- **Frontend:** hot-reloads.
+- **API:** `docker compose restart api`.
+- **Worker:** `docker compose restart worker` (Celery has no hot reload).
+- **`requirements.txt` changed:** `docker compose up -d --build`.
 
 ---
 
 ## Quick Start
 
-Run the API server and Celery worker in separate terminals.
-
-**Terminal 1 — API server:**
-
-```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-**Terminal 2 — Celery worker:**
-
-```bash
-celery -A app.tasks.celery_app worker --loglevel=info
-```
+Open http://localhost:3000, create an account, add a few rules to a project, upload a chapter,
+and run **Analyze Continuity**.
 
 The interactive API docs are available at `http://localhost:8000/docs`.
 
