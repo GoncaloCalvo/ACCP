@@ -4,14 +4,9 @@ import { useProject } from '@contexts/ProjectContext';
 import { projectService } from '@services/projectService';
 import { TopBar } from '@components/layout/TopBar';
 import { SEVERITY_LABEL, SWATCH } from '@components/report/marks';
+import { StatusDot, type StatusTone } from '@components/ui/StatusDot';
 import { fullDate, timeAgo } from '@utils/time';
 import type { Project, ProjectLastReport, ProjectListItem } from '@/types/api';
-
-// ── Shared field style ─────────────────────────────────────────────────────────
-
-const FIELD_CLS =
-  'w-full border border-line bg-desk px-3 py-2.5 font-serif text-[17px] text-ink ' +
-  'placeholder:italic placeholder:text-ink2 focus:border-ink2 disabled:opacity-50';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -21,7 +16,7 @@ const activityAt = (p: ProjectListItem) => p.last_report?.created_at ?? p.create
 // ── Status ─────────────────────────────────────────────────────────────────────
 
 interface StatusView {
-  dot: string;
+  tone: StatusTone;
   label: string;
   detail: ReactNode;
 }
@@ -30,24 +25,24 @@ function statusView(project: ProjectListItem): StatusView {
   const r: ProjectLastReport | null = project.last_report;
   if (!r) {
     return {
-      dot: 'border-[1.5px] border-faint',
+      tone: 'none',
       label: 'Not analysed',
       detail: project.document_count === 0 ? 'No manuscripts yet' : 'No reports yet',
     };
   }
   switch (r.status) {
     case 'PENDING':
-      return { dot: 'bg-bluepen motion-safe:animate-pulse', label: 'Queued', detail: 'Waiting for the worker' };
+      return { tone: 'busy', label: 'Queued', detail: 'Waiting for the worker' };
     case 'RUNNING':
-      return { dot: 'bg-bluepen motion-safe:animate-pulse', label: 'Reading', detail: 'Analysis in progress' };
+      return { tone: 'busy', label: 'Reading', detail: 'Analysis in progress' };
     case 'FAILED':
-      return { dot: 'border-[1.5px] border-redpen', label: 'Failed', detail: 'Run it again from the project' };
+      return { tone: 'failed', label: 'Failed', detail: 'Run it again from the project' };
     case 'COMPLETE':
       if (!r.conflict_count) {
-        return { dot: 'bg-ink', label: 'Clean copy', detail: 'No conflicts found' };
+        return { tone: 'ok', label: 'Clean copy', detail: 'No conflicts found' };
       }
       return {
-        dot: 'bg-redpen',
+        tone: 'marked',
         label: plural(r.conflict_count, 'mark'),
         detail: r.highest_severity ? (
           <span className="inline-flex items-center gap-2">
@@ -85,7 +80,7 @@ function ProjectRow({ project, onOpen }: { project: ProjectListItem; onOpen: () 
 
         <div className="min-w-0">
           <p className="m-0 flex items-center gap-2.5 font-mono text-[13px]">
-            <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${status.dot}`} />
+            <StatusDot tone={status.tone} />
             {status.label}
           </p>
           <p className="m-0 mt-1 pl-[18px] font-mono text-xs text-ink2">{status.detail}</p>
@@ -225,7 +220,7 @@ function CreateProjectDialog({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="The Glass Meridian"
-            className={FIELD_CLS}
+            className="field"
             disabled={loading}
             autoFocus
           />
@@ -239,7 +234,7 @@ function CreateProjectDialog({
             onChange={(e) => setDescription(e.target.value)}
             placeholder="What this world is, in a line"
             rows={3}
-            className={`${FIELD_CLS} resize-none`}
+            className="field resize-none"
             disabled={loading}
           />
 

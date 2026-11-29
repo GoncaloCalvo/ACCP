@@ -1,30 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { documentService } from '@services/documentService';
 import { reportService } from '@services/reportService';
-import { AnalysisHistoryPanel } from '@components/workspace/AnalysisHistoryPanel';
-import type { AnalysisRequest, DocumentListItem } from '@/types/api';
-
-/** Display shape backing each manuscript row — sourced from the persisted list. */
-interface DisplayDoc {
-  document_id: string;
-  version_id: string;
-  version_number: number;
-  title: string;
-  status: string;
-  created_at: string;
-}
-
-function toDisplayDoc(item: DocumentListItem): DisplayDoc {
-  return {
-    document_id: item.document_id,
-    version_id: item.latest_version_id,
-    version_number: item.latest_version_number,
-    title: item.title,
-    status: item.latest_version_status,
-    created_at: item.created_at,
-  };
-}
+import { StatusDot, type StatusTone } from '@components/ui/StatusDot';
+import { fullDate, timeAgo } from '@utils/time';
+import type { DocumentListItem } from '@/types/api';
 
 const ACCEPTED_EXTENSIONS = ['.txt', '.md', '.docx'];
 
@@ -32,326 +12,244 @@ const ACCEPTED_EXTENSIONS = ['.txt', '.md', '.docx'];
 const IN_FLIGHT_STATUSES = new Set(['PENDING', 'EXTRACTING', 'VECTORIZING']);
 const POLL_INTERVAL_MS = 2000;
 
-function isAccepted(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return ACCEPTED_EXTENSIONS.some((ext) => name.endsWith(ext));
-}
+const isAccepted = (file: File) => ACCEPTED_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
-// ── Status badge ───────────────────────────────────────────────────────────────
-
-const DOC_STATUS_CLS: Record<string, string> = {
-  READY: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-  FAILED: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
+const STATUS: Record<string, { tone: StatusTone; label: string; detail: string }> = {
+  READY: { tone: 'ok', label: 'Ready', detail: 'Ready to analyse' },
+  PENDING: { tone: 'busy', label: 'Queued', detail: 'Waiting for the worker' },
+  EXTRACTING: { tone: 'busy', label: 'Reading file', detail: 'Extracting the text' },
+  VECTORIZING: { tone: 'busy', label: 'Indexing', detail: 'Preparing for analysis' },
+  FAILED: { tone: 'failed', label: 'Failed', detail: 'Processing failed. Upload it again.' },
 };
+const statusOf = (s: string) => STATUS[s] ?? { tone: 'none' as const, label: s.toLowerCase(), detail: '' };
 
-function DocStatusBadge({ status }: { status: string }) {
-  const cls =
-    DOC_STATUS_CLS[status] ??
-    'bg-violet-500/10 text-violet-400 border-violet-500/30 animate-pulse';
-  return (
-    <span
-      className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border shrink-0 ${cls}`}
-    >
-      {status}
-    </span>
-  );
-}
+// ── Row ────────────────────────────────────────────────────────────────────────
 
-// ── UploadProgress ─────────────────────────────────────────────────────────────
-
-function UploadProgress({ percent }: { percent: number }) {
-  return (
-    <div className="flex flex-col items-center gap-3 w-full">
-      <div className="w-full max-w-xs h-1 bg-slate-700 rounded-full overflow-hidden">
-        <div
-          className="h-full bg-violet-500 rounded-full transition-all"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      <p className="font-mono text-xs text-slate-400">Uploading… {percent}%</p>
-    </div>
-  );
-}
-
-// ── DocumentRow ────────────────────────────────────────────────────────────────
-
-function DocumentRow({
+function ManuscriptRow({
   doc,
-  isGenerating,
-  onGenerateReport,
+  starting,
+  onAnalyze,
 }: {
-  doc: DisplayDoc;
-  isGenerating: boolean;
-  onGenerateReport: () => void;
+  doc: DocumentListItem;
+  starting: boolean;
+  onAnalyze: () => void;
 }) {
-  const analyzable = doc.status === 'READY';
-  const disabledReason =
-    doc.status === 'FAILED'
-      ? 'Processing failed — re-upload the file'
-      : 'Available once processing completes';
+  const status = statusOf(doc.latest_version_status);
+  const ready = doc.latest_version_status === 'READY';
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl px-5 py-4 flex items-center justify-between gap-4 hover:border-slate-700 transition-colors">
+    <li className="grid gap-x-8 gap-y-3 border-t border-line px-5 py-5 first:border-t-0 sm:px-7 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-center">
       <div className="min-w-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <p className="text-sm font-medium text-slate-100 truncate">{doc.title}</p>
-          <DocStatusBadge status={doc.status} />
-        </div>
-        <p className="text-xs text-slate-500 mt-0.5">
-          {formatTime(doc.created_at)} · v{doc.version_number}
+        <p className="m-0 truncate font-serif text-xl font-medium leading-snug">{doc.title}</p>
+        <p className="m-0 mt-1 font-mono text-xs text-ink2">
+          v{doc.latest_version_number} ·{' '}
+          <time dateTime={doc.created_at} title={fullDate(doc.created_at)}>uploaded {timeAgo(doc.created_at)}</time>
         </p>
+      </div>
+      <div>
+        <p className="m-0 flex items-center gap-2.5 font-mono text-[13px]">
+          <StatusDot tone={status.tone} />
+          {status.label}
+        </p>
+        <p className="m-0 mt-1 pl-[18px] font-mono text-xs text-ink2">{status.detail}</p>
       </div>
       <button
         type="button"
-        onClick={onGenerateReport}
-        disabled={isGenerating || !analyzable}
-        title={analyzable ? undefined : disabledReason}
-        className="shrink-0 bg-violet-600/10 hover:bg-violet-600/20 text-violet-400 border border-violet-600/20 text-xs font-medium px-3 py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+        className="btn justify-self-start md:justify-self-end"
+        onClick={onAnalyze}
+        disabled={!ready || starting}
+        aria-describedby={ready ? undefined : `status-${doc.document_id}`}
       >
-        {isGenerating ? 'Starting…' : 'Analyze Continuity →'}
+        {starting ? 'Starting…' : 'Analyse'}
       </button>
-    </div>
+      {!ready && <span id={`status-${doc.document_id}`} className="sr-only">{status.detail}</span>}
+    </li>
   );
 }
 
-// ── ManuscriptsPanel ───────────────────────────────────────────────────────────
+// ── Panel ──────────────────────────────────────────────────────────────────────
 
 export function ManuscriptsPanel({ projectId }: { projectId: string }) {
-  const [docs, setDocs] = useState<DisplayDoc[]>([]);
+  const [docs, setDocs] = useState<DocumentListItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadPct, setUploadPct] = useState(0);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [startingId, setStartingId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const dragCounter = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const uploading = uploadPct !== null;
 
   const loadDocuments = useCallback(async () => {
     try {
-      const items = await documentService.listForProject(projectId);
-      setDocs(items.map(toDisplayDoc));
+      setDocs(await documentService.listForProject(projectId));
     } catch {
-      // Keep whatever is on screen; the upload path surfaces its own errors.
+      // Keep whatever is on screen; upload and analyse surface their own errors.
     } finally {
       setLoadingDocs(false);
     }
   }, [projectId]);
 
   useEffect(() => {
-    setLoadingDocs(true);
-    void loadDocuments();
-  }, [loadDocuments]);
+    let cancelled = false;
+    documentService
+      .listForProject(projectId)
+      .then((items) => {
+        if (!cancelled) setDocs(items);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoadingDocs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
 
   // Upload returns 202 while the worker extracts + vectorizes in the background.
-  // Poll the list only while some version is still in flight, so a new upload
-  // flips to READY (and becomes analyzable) without a page reload, and the
-  // interval stops on its own once every row is terminal.
-  const hasInFlight = docs.some((d) => IN_FLIGHT_STATUSES.has(d.status));
+  // Poll only while some version is still in flight; the interval stops by
+  // itself once every row is READY or FAILED.
+  const hasInFlight = docs.some((d) => IN_FLIGHT_STATUSES.has(d.latest_version_status));
   useEffect(() => {
     if (!hasInFlight) return;
-    const id = setInterval(() => { void loadDocuments(); }, POLL_INTERVAL_MS);
+    const id = setInterval(() => void loadDocuments(), POLL_INTERVAL_MS);
     return () => clearInterval(id);
   }, [hasInFlight, loadDocuments]);
 
   const handleUpload = async (file: File) => {
     if (!isAccepted(file)) {
-      setUploadError('Unsupported file type. Accepts .txt, .md, .docx');
+      setError(`“${file.name}” isn’t a supported file. Use .txt, .md or .docx.`);
       return;
     }
-    setUploading(true);
     setUploadPct(0);
-    setUploadError(null);
+    setError(null);
     try {
       const title = file.name.replace(/\.[^.]+$/, '');
-      await documentService.upload(projectId, title, 'LORE', file, (pct) =>
-        setUploadPct(pct),
-      );
-      // Refetch so the new document persists across reloads and reflects server state.
+      await documentService.upload(projectId, title, 'LORE', file, setUploadPct);
       await loadDocuments();
     } catch (err: unknown) {
-      setUploadError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
+      setError(err instanceof Error ? err.message : 'The upload failed. Try again.');
     } finally {
-      setUploading(false);
-      setUploadPct(0);
+      setUploadPct(null);
     }
   };
 
-  const handleDragEnter = (e: React.DragEvent) => {
+  const handleAnalyze = async (doc: DocumentListItem) => {
+    setStartingId(doc.document_id);
+    setError(null);
+    try {
+      const { report_id } = await reportService.enqueue({
+        project_id: projectId,
+        document_id: doc.document_id,
+        version_id: doc.latest_version_id,
+        analysis_mode: 'FULL',
+      });
+      navigate(`/projects/${projectId}/reports/${report_id}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not start the analysis.');
+      setStartingId(null);
+    }
+  };
+
+  const onDragEnter = (e: DragEvent) => {
     e.preventDefault();
     dragCounter.current += 1;
     setIsDragging(true);
   };
-
-  const handleDragLeave = (e: React.DragEvent) => {
+  const onDragLeave = (e: DragEvent) => {
     e.preventDefault();
     dragCounter.current -= 1;
     if (dragCounter.current === 0) setIsDragging(false);
   };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
+  const onDrop = (e: DragEvent) => {
     e.preventDefault();
     dragCounter.current = 0;
     setIsDragging(false);
     const file = e.dataTransfer.files[0];
     if (file) void handleUpload(file);
   };
-
-  const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const onFileInput = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) void handleUpload(file);
     e.target.value = '';
   };
 
-  const handleGenerateReport = async (doc: DisplayDoc) => {
-    setGeneratingId(doc.document_id);
-    try {
-      const payload: AnalysisRequest = {
-        project_id: projectId,
-        document_id: doc.document_id,
-        version_id: doc.version_id,
-        analysis_mode: 'FULL',
-      };
-      const result = await reportService.enqueue(payload);
-      navigate(`/projects/${projectId}/reports/${result.report_id}`);
-    } catch {
-      setGeneratingId(null);
-    }
-  };
-
   return (
-    <div className="flex flex-col px-6 py-6">
-      {/* Header */}
-      <div className="mb-6">
-        <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-1">
-          Manuscript Corpus
-        </p>
-        <h2 className="text-base font-semibold text-slate-100">Manuscripts</h2>
-      </div>
+    <section aria-labelledby="manuscripts-title">
+      <p className="label m-0 mb-2 text-ink2">On the desk</p>
+      <h2 id="manuscripts-title" className="m-0 mb-5 font-serif text-[28px] font-medium leading-tight">
+        Manuscripts {!loadingDocs && <span className="font-mono text-[13px] font-normal text-ink2">{docs.length}</span>}
+      </h2>
 
-      {/* Drop zone */}
       <div
-        role="button"
-        tabIndex={0}
-        aria-label="Drop manuscript here or press Enter to browse files"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
-        }}
-        onDragEnter={handleDragEnter}
-        onDragLeave={handleDragLeave}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-        onClick={() => {
-          if (!uploading) fileInputRef.current?.click();
-        }}
+        onDragEnter={onDragEnter}
+        onDragLeave={onDragLeave}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={onDrop}
         className={[
-          'border-2 border-dashed rounded-xl p-10 mb-8 shrink-0',
-          'flex flex-col items-center justify-center select-none',
-          'cursor-pointer transition-all',
-          isDragging
-            ? 'border-violet-500 bg-violet-500/5 scale-[1.01]'
-            : 'border-slate-700 hover:border-slate-600 bg-slate-900/50 hover:bg-slate-900',
-          uploading ? 'opacity-60 cursor-wait pointer-events-none' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
+          'mb-6 border border-dashed px-6 py-8 transition-colors',
+          isDragging ? 'border-bluepen bg-bluepen/[0.06]' : 'border-faint bg-sheet/50',
+        ].join(' ')}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".txt,.md,.docx"
-          onChange={handleFileInput}
-          className="hidden"
-        />
-
+        <input ref={fileInputRef} type="file" accept=".txt,.md,.docx" onChange={onFileInput} className="sr-only" tabIndex={-1} aria-hidden="true" />
         {uploading ? (
-          <UploadProgress percent={uploadPct} />
-        ) : (
-          <>
-            <div
-              className={`w-12 h-12 rounded-full flex items-center justify-center mb-4 transition-colors ${
-                isDragging ? 'bg-violet-500/20' : 'bg-slate-800'
-              }`}
-            >
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className={isDragging ? 'text-violet-400' : 'text-slate-500'}
-                aria-hidden="true"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
+          <div aria-live="polite">
+            <p className="m-0 font-serif text-xl italic">Uploading…</p>
+            <div className="mt-4 h-[2px] w-full max-w-sm bg-line">
+              <div className="h-full bg-bluepen transition-[width]" style={{ width: `${uploadPct}%` }} />
             </div>
-            <p className="text-sm text-slate-300 text-center">
-              {isDragging
-                ? 'Release to upload manuscript'
-                : 'Drop manuscript here or click to browse'}
-            </p>
-            <p className="text-xs text-slate-500 mt-1">Accepts .txt · .md · .docx</p>
-          </>
+            <p className="m-0 mt-2 font-mono text-xs text-ink2">{uploadPct}%</p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+            <div>
+              <p className="m-0 font-serif text-xl italic">
+                {isDragging ? 'Let go to add it to the desk.' : 'Drop a chapter here to add it.'}
+              </p>
+              <p className="m-0 mt-1.5 font-mono text-xs text-ink2">TXT · MD · DOCX</p>
+            </div>
+            <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
+              Choose a file
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Upload error */}
-      {uploadError && (
-        <div
-          role="alert"
-          className="mb-4 px-4 py-3 bg-rose-500/10 border border-rose-500/30 rounded-lg"
-        >
-          <p className="text-sm text-rose-400">{uploadError}</p>
-        </div>
+      {error && (
+        <p role="alert" className="m-0 mb-4 font-mono text-xs text-redpen">
+          {error}
+        </p>
       )}
 
-      {/* Document list */}
-      <div className="space-y-3">
+      <div className="border border-edge bg-sheet sm:shadow-stack">
         {loadingDocs ? (
-          Array.from({ length: 2 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-[68px] bg-slate-900 border border-slate-800 rounded-xl animate-pulse"
-            />
-          ))
+          <ul aria-hidden="true" className="m-0 list-none p-0">
+            {Array.from({ length: 2 }).map((_, i) => (
+              <li key={i} className="space-y-2.5 border-t border-line px-5 py-6 first:border-t-0 sm:px-7">
+                <div className="h-3.5 w-56 bg-line motion-safe:animate-pulse" />
+                <div className="h-3 w-32 bg-line motion-safe:animate-pulse" />
+              </li>
+            ))}
+          </ul>
         ) : docs.length === 0 ? (
-          <p className="text-sm text-slate-500 text-center pt-8">
-            No manuscripts uploaded yet.
+          <p className="m-0 px-5 py-10 font-serif text-[17px] italic leading-relaxed text-ink2 sm:px-7">
+            No manuscripts yet. Add a chapter above. Once it’s processed you can check it against the
+            rulebook.
           </p>
         ) : (
-          docs.map((doc) => (
-            <DocumentRow
-              key={doc.document_id}
-              doc={doc}
-              isGenerating={generatingId === doc.document_id}
-              onGenerateReport={() => void handleGenerateReport(doc)}
-            />
-          ))
+          <ul className="m-0 list-none p-0">
+            {docs.map((doc) => (
+              <ManuscriptRow
+                key={doc.document_id}
+                doc={doc}
+                starting={startingId === doc.document_id}
+                onAnalyze={() => void handleAnalyze(doc)}
+              />
+            ))}
+          </ul>
         )}
       </div>
-
-      {/* Past analyses — persists across sessions, fetched from the backend */}
-      <AnalysisHistoryPanel projectId={projectId} />
-    </div>
+    </section>
   );
 }

@@ -39,6 +39,11 @@
     @apply label inline-flex min-h-[44px] cursor-pointer items-center bg-transparent p-0 text-ink
       underline decoration-faint underline-offset-[5px] hover:text-redpen hover:decoration-current;
   }
+  /* Text input / textarea / select. Add font-mono text-[13px] for selects and codes. */
+  .field {
+    @apply w-full border border-line bg-desk px-3 py-2.5 font-serif text-[17px] text-ink
+      placeholder:italic placeholder:text-ink2 focus:border-ink2 disabled:opacity-50;
+  }
   /* Square outlined button. */
   .btn {
     @apply inline-flex min-h-[44px] cursor-pointer items-center border border-ink px-[18px] font-mono

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ruleService } from '@services/ruleService';
 import type { Rule, RuleCreatePayload, RuleUpdatePayload } from '@/types/api';
 
@@ -6,16 +6,22 @@ import type { Rule, RuleCreatePayload, RuleUpdatePayload } from '@/types/api';
 const RULE_TYPES = ['WORLD_STATE', 'CHARACTER_TRAIT', 'FACTION_BELIEF', 'MECHANIC'] as const;
 type RuleType = (typeof RULE_TYPES)[number];
 
+const RULE_TYPE_LABEL: Record<RuleType, string> = {
+  WORLD_STATE: 'World state',
+  CHARACTER_TRAIT: 'Character',
+  FACTION_BELIEF: 'Faction',
+  MECHANIC: 'Mechanic',
+};
+const typeLabel = (t: string) => RULE_TYPE_LABEL[t as RuleType] ?? t;
+
 type ActiveFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
-const INPUT_CLS =
-  'w-full bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 ' +
-  'text-sm rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-violet-500 ' +
-  'focus:border-violet-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+// Short codes like WS-014 or dotted keys like magic.source both work.
+const KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 
-// ── RuleItem ──────────────────────────────────────────────────────────────────
+// ── Rule row ───────────────────────────────────────────────────────────────────
 
-function RuleItem({
+function RuleRow({
   rule,
   onDeleted,
   onUpdated,
@@ -24,147 +30,136 @@ function RuleItem({
   onDeleted: () => void;
   onUpdated: (rule: Rule) => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [togglingActive, setTogglingActive] = useState(false);
+  const [mode, setMode] = useState<'view' | 'edit' | 'confirm-delete'>('view');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleDelete = async () => {
-    setDeleting(true);
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
     try {
-      await ruleService.delete(rule.project_id, rule.id);
-      onDeleted();
-    } catch {
-      setDeleting(false);
-      setConfirming(false);
-    }
-  };
-
-  const handleToggleActive = async () => {
-    setTogglingActive(true);
-    try {
-      const updated = await ruleService.update(rule.project_id, rule.id, {
-        is_active: !rule.is_active,
-      });
-      onUpdated(updated);
-    } catch {
-      // leave state unchanged on failure
+      await action();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'That didn’t work. Try again.');
     } finally {
-      setTogglingActive(false);
+      setBusy(false);
     }
   };
 
-  if (editing) {
+  if (mode === 'edit') {
     return (
-      <EditRuleForm
-        rule={rule}
-        onSaved={(updated) => {
-          onUpdated(updated);
-          setEditing(false);
-        }}
-        onCancel={() => setEditing(false)}
-      />
+      <li className="border-t border-line py-5">
+        <EditRuleForm
+          rule={rule}
+          onSaved={(updated) => {
+            onUpdated(updated);
+            setMode('view');
+          }}
+          onCancel={() => setMode('view')}
+        />
+      </li>
     );
   }
 
   return (
-    <div
-      className={`group bg-slate-900 border border-slate-800 rounded-lg px-4 py-3 hover:border-slate-700 transition-colors ${
-        rule.is_active ? '' : 'opacity-60'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <code className="font-mono text-xs text-violet-300 bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700 inline-block max-w-full truncate">
-            {rule.rule_key}
-          </code>
-          <div className="mt-1 flex items-center gap-2 flex-wrap">
-            <span className="inline-flex font-mono text-[10px] uppercase tracking-wider text-slate-500 border border-slate-700 rounded px-1.5 py-0.5">
-              {rule.rule_type}
-            </span>
-            <span className="inline-flex font-mono text-[10px] uppercase tracking-wider text-slate-500 border border-slate-700 rounded px-1.5 py-0.5">
-              P{rule.priority}
-            </span>
-            {!rule.is_active && (
-              <span className="inline-flex font-mono text-[10px] uppercase tracking-wider text-amber-400/80 border border-amber-500/30 rounded px-1.5 py-0.5">
-                Inactive
-              </span>
-            )}
-          </div>
-          {rule.rule_text && (
-            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed line-clamp-2">
-              {rule.rule_text}
-            </p>
-          )}
-        </div>
+    <li className="border-t border-line py-5">
+      <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="font-mono text-[13px] font-medium text-ink">{rule.rule_key}</span>
+        <span className="label text-ink2">{typeLabel(rule.rule_type)}</span>
+        <span className="label text-ink2">P{rule.priority}</span>
+        {!rule.is_active && <span className="label text-redpen">Off</span>}
+      </p>
+      <p className={`m-0 mt-2 font-serif text-[16px] leading-relaxed ${rule.is_active ? 'text-ink' : 'italic text-ink2'}`}>
+        {rule.rule_text}
+      </p>
 
-        <div className="shrink-0">
-          {confirming ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void handleDelete()}
-                disabled={deleting}
-                className="text-[10px] text-rose-400 hover:text-rose-300 transition-colors disabled:opacity-50"
-              >
-                {deleting ? '…' : 'Confirm'}
-              </button>
-              <span className="text-slate-700 text-[10px]">|</span>
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all">
-              <button
-                type="button"
-                onClick={() => void handleToggleActive()}
-                disabled={togglingActive}
-                aria-label={`${rule.is_active ? 'Deactivate' : 'Activate'} rule ${rule.rule_key}`}
-                className="text-[10px] text-slate-500 hover:text-slate-200 transition-colors disabled:opacity-50"
-              >
-                {togglingActive ? '…' : rule.is_active ? 'Disable' : 'Enable'}
-              </button>
-              <span className="text-slate-700 text-[10px]">|</span>
-              <button
-                type="button"
-                onClick={() => setEditing(true)}
-                aria-label={`Edit rule ${rule.rule_key}`}
-                className="text-[10px] text-slate-500 hover:text-violet-300 transition-colors"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirming(true)}
-                aria-label={`Delete rule ${rule.rule_key}`}
-                className="text-slate-600 hover:text-rose-400 transition-all text-xs p-1 rounded"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      {mode === 'confirm-delete' ? (
+        <p className="m-0 mt-1 flex flex-wrap items-center gap-x-5 font-serif text-[15px] italic text-ink2">
+          Delete {rule.rule_key} for good?
+          <button
+            type="button"
+            className="text-action text-redpen"
+            disabled={busy}
+            onClick={() => void run(async () => {
+              await ruleService.delete(rule.project_id, rule.id);
+              onDeleted();
+            })}
+          >
+            {busy ? 'Deleting…' : 'Delete'}
+          </button>
+          <button type="button" className="text-action" onClick={() => setMode('view')} disabled={busy}>
+            Keep
+          </button>
+        </p>
+      ) : (
+        <p className="m-0 mt-1 flex flex-wrap gap-x-5">
+          <button type="button" className="text-action" onClick={() => setMode('edit')} aria-label={`Edit rule ${rule.rule_key}`}>
+            Edit
+          </button>
+          <button
+            type="button"
+            className="text-action"
+            disabled={busy}
+            aria-label={`${rule.is_active ? 'Turn off' : 'Turn on'} rule ${rule.rule_key}`}
+            onClick={() => void run(async () => {
+              onUpdated(await ruleService.update(rule.project_id, rule.id, { is_active: !rule.is_active }));
+            })}
+          >
+            {rule.is_active ? 'Turn off' : 'Turn on'}
+          </button>
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => setMode('confirm-delete')}
+            aria-label={`Delete rule ${rule.rule_key}`}
+          >
+            Delete
+          </button>
+        </p>
+      )}
+      {error && <p role="alert" className="m-0 font-mono text-xs text-redpen">{error}</p>}
+    </li>
+  );
+}
+
+// ── Forms ──────────────────────────────────────────────────────────────────────
+
+function TypeSelect({ id, value, onChange, disabled }: { id: string; value: RuleType; onChange: (t: RuleType) => void; disabled: boolean }) {
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value as RuleType)}
+      className="field cursor-pointer font-mono text-[13px]"
+      disabled={disabled}
+    >
+      {RULE_TYPES.map((t) => (
+        <option key={t} value={t}>{RULE_TYPE_LABEL[t]}</option>
+      ))}
+    </select>
+  );
+}
+
+function FormActions({ loading, canSubmit, submitLabel, busyLabel, onCancel }: {
+  loading: boolean;
+  canSubmit: boolean;
+  submitLabel: string;
+  busyLabel: string;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="mt-5 flex flex-wrap gap-3">
+      <button type="submit" className="btn-solid" disabled={loading || !canSubmit}>
+        {loading ? busyLabel : submitLabel}
+      </button>
+      <button type="button" className="btn" onClick={onCancel} disabled={loading}>
+        Cancel
+      </button>
     </div>
   );
 }
 
-// ── EditRuleForm ───────────────────────────────────────────────────────────────
-
-function EditRuleForm({
-  rule,
-  onSaved,
-  onCancel,
-}: {
-  rule: Rule;
-  onSaved: (rule: Rule) => void;
-  onCancel: () => void;
-}) {
+function EditRuleForm({ rule, onSaved, onCancel }: { rule: Rule; onSaved: (rule: Rule) => void; onCancel: () => void }) {
   const [ruleType, setRuleType] = useState<RuleType>(rule.rule_type as RuleType);
   const [ruleText, setRuleText] = useState(rule.rule_text);
   const [priority, setPriority] = useState(rule.priority);
@@ -174,426 +169,247 @@ function EditRuleForm({
 
   const canSubmit = ruleText.trim() !== '' && priority >= 1 && priority <= 100;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
     setLoading(true);
     setError(null);
     try {
-      const payload: RuleUpdatePayload = {
-        rule_type: ruleType,
-        rule_text: ruleText.trim(),
-        priority,
-        is_active: isActive,
-      };
-      const updated = await ruleService.update(rule.project_id, rule.id, payload);
-      onSaved(updated);
+      const payload: RuleUpdatePayload = { rule_type: ruleType, rule_text: ruleText.trim(), priority, is_active: isActive };
+      onSaved(await ruleService.update(rule.project_id, rule.id, payload));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to update rule.');
+      setError(err instanceof Error ? err.message : 'Could not save the rule.');
     } finally {
       setLoading(false);
     }
   };
 
+  const id = (name: string) => `edit-${name}-${rule.id}`;
   return (
-    <form
-      onSubmit={(e) => void handleSubmit(e)}
-      className="bg-slate-900 border border-violet-700/40 rounded-lg px-4 py-3 space-y-3"
-    >
-      <div className="flex items-center justify-between">
-        <code className="font-mono text-xs text-violet-300 truncate">{rule.rule_key}</code>
-        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Editing</span>
-      </div>
+    <form onSubmit={(e) => void handleSubmit(e)}>
+      <p className="m-0 mb-4 flex items-baseline gap-3">
+        <span className="font-mono text-[13px] font-medium">{rule.rule_key}</span>
+        <span className="label text-bluepen">Editing</span>
+      </p>
+      <label htmlFor={id('type')} className="label mb-2 block text-ink2">Type</label>
+      <TypeSelect id={id('type')} value={ruleType} onChange={setRuleType} disabled={loading} />
 
-      <div>
-        <label
-          htmlFor={`edit-rule-type-${rule.id}`}
-          className="block text-[10px] font-medium text-slate-400 mb-1"
-        >
-          Rule Type
-        </label>
-        <select
-          id={`edit-rule-type-${rule.id}`}
-          value={ruleType}
-          onChange={(e) => setRuleType(e.target.value as RuleType)}
-          className={INPUT_CLS}
-          disabled={loading}
-        >
-          {RULE_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </div>
+      <label htmlFor={id('text')} className="label mb-2 mt-4 block text-ink2">Rule</label>
+      <textarea id={id('text')} value={ruleText} onChange={(e) => setRuleText(e.target.value)} rows={3} className="field resize-y" disabled={loading} />
 
-      <div>
-        <label
-          htmlFor={`edit-rule-text-${rule.id}`}
-          className="block text-[10px] font-medium text-slate-400 mb-1"
-        >
-          Description
-        </label>
-        <textarea
-          id={`edit-rule-text-${rule.id}`}
-          value={ruleText}
-          onChange={(e) => setRuleText(e.target.value)}
-          rows={3}
-          className={`${INPUT_CLS} resize-none`}
-          disabled={loading}
-        />
-      </div>
-
-      <div className="flex items-center gap-3">
-        <div className="flex-1">
-          <label
-            htmlFor={`edit-rule-priority-${rule.id}`}
-            className="block text-[10px] font-medium text-slate-400 mb-1"
-          >
-            Priority (1–100)
-          </label>
+      <div className="mt-4 flex flex-wrap items-end gap-5">
+        <div className="w-28">
+          <label htmlFor={id('priority')} className="label mb-2 block text-ink2">Priority</label>
           <input
-            id={`edit-rule-priority-${rule.id}`}
+            id={id('priority')}
             type="number"
             min={1}
             max={100}
             value={priority}
             onChange={(e) => setPriority(Number(e.target.value))}
-            className={INPUT_CLS}
+            className="field font-mono text-[13px]"
             disabled={loading}
           />
         </div>
-        <label className="flex items-center gap-2 text-xs text-slate-300 mt-5 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={isActive}
-            onChange={(e) => setIsActive(e.target.checked)}
-            disabled={loading}
-            className="accent-violet-500"
-          />
+        <label className="flex min-h-[46px] cursor-pointer select-none items-center gap-2.5 font-mono text-[13px]">
+          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} disabled={loading} className="h-4 w-4 accent-[rgb(var(--ink))]" />
           Active
         </label>
       </div>
 
-      {error && (
-        <p role="alert" className="text-[10px] text-rose-400">
-          {error}
-        </p>
-      )}
-
-      <div className="flex items-center gap-2">
-        <button
-          type="submit"
-          disabled={loading || !canSubmit}
-          className="flex-1 h-9 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2 focus:ring-offset-slate-900"
-        >
-          {loading ? 'Saving…' : 'Save Changes'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={loading}
-          className="h-9 px-3 text-xs text-slate-400 hover:text-slate-100 transition-colors disabled:opacity-50"
-        >
-          Cancel
-        </button>
-      </div>
+      {error && <p role="alert" className="m-0 mt-3 font-mono text-xs text-redpen">{error}</p>}
+      <FormActions loading={loading} canSubmit={canSubmit} submitLabel="Save" busyLabel="Saving…" onCancel={onCancel} />
     </form>
   );
 }
 
-// ── AddRuleForm ────────────────────────────────────────────────────────────────
-
-function AddRuleForm({
-  projectId,
-  onAdded,
-  onCancel,
-}: {
-  projectId: string;
-  onAdded: (rule: Rule) => void;
-  onCancel: () => void;
-}) {
+function AddRuleForm({ projectId, onAdded, onCancel }: { projectId: string; onAdded: (rule: Rule) => void; onCancel: () => void }) {
   const [ruleKey, setRuleKey] = useState('');
   const [ruleType, setRuleType] = useState<RuleType>('WORLD_STATE');
   const [ruleText, setRuleText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const keyInvalid = ruleKey.length > 0 && !/^[a-z][a-z0-9_.]*$/.test(ruleKey);
+  const keyInvalid = ruleKey.length > 0 && !KEY_PATTERN.test(ruleKey);
   const canSubmit = ruleKey.trim() !== '' && !keyInvalid && ruleText.trim() !== '';
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
     setLoading(true);
     setError(null);
     try {
-      const payload: RuleCreatePayload = {
-        rule_key: ruleKey.trim(),
-        rule_type: ruleType,
-        rule_text: ruleText.trim(),
-      };
-      const rule = await ruleService.create(projectId, payload);
-      onAdded(rule);
+      const payload: RuleCreatePayload = { rule_key: ruleKey.trim(), rule_type: ruleType, rule_text: ruleText.trim() };
+      onAdded(await ruleService.create(projectId, payload));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to add rule.');
+      setError(err instanceof Error ? err.message : 'Could not add the rule.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-      <div>
-        <label
-          htmlFor="add-rule-key"
-          className="block text-[10px] font-medium text-slate-400 mb-1"
-        >
-          Rule Key
-        </label>
-        <input
-          id="add-rule-key"
-          type="text"
-          value={ruleKey}
-          onChange={(e) => setRuleKey(e.target.value)}
-          placeholder="e.g. magic.source.is_dead_gods_blood"
-          className={`${INPUT_CLS} font-mono text-xs${keyInvalid ? ' border-rose-500 focus:ring-rose-500' : ''}`}
-          disabled={loading}
-        />
-        {keyInvalid && (
-          <p className="text-[10px] text-rose-400 mt-1">
-            Lowercase letters, digits, underscores, dots only; must start with a letter.
-          </p>
-        )}
-      </div>
-
-      <div>
-        <label
-          htmlFor="add-rule-type"
-          className="block text-[10px] font-medium text-slate-400 mb-1"
-        >
-          Rule Type
-        </label>
-        <select
-          id="add-rule-type"
-          value={ruleType}
-          onChange={(e) => setRuleType(e.target.value as RuleType)}
-          className={INPUT_CLS}
-          disabled={loading}
-        >
-          {RULE_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label
-          htmlFor="add-rule-text"
-          className="block text-[10px] font-medium text-slate-400 mb-1"
-        >
-          Description
-        </label>
-        <textarea
-          id="add-rule-text"
-          value={ruleText}
-          onChange={(e) => setRuleText(e.target.value)}
-          placeholder="Describe what this rule enforces…"
-          rows={3}
-          className={`${INPUT_CLS} resize-none`}
-          disabled={loading}
-        />
-      </div>
-
-      {error && (
-        <p role="alert" className="text-[10px] text-rose-400">
-          {error}
+    <form onSubmit={(e) => void handleSubmit(e)} className="mb-6 border border-edge bg-sheet p-5">
+      <p className="label m-0 mb-4 text-bluepen">New rule</p>
+      <label htmlFor="add-rule-key" className="label mb-2 block text-ink2">Code</label>
+      <input
+        id="add-rule-key"
+        type="text"
+        value={ruleKey}
+        onChange={(e) => setRuleKey(e.target.value)}
+        placeholder="WS-014"
+        aria-invalid={keyInvalid}
+        aria-describedby={keyInvalid ? 'add-rule-key-error' : undefined}
+        className={`field font-mono text-[13px] ${keyInvalid ? 'border-redpen' : ''}`}
+        disabled={loading}
+        autoFocus
+      />
+      {keyInvalid && (
+        <p id="add-rule-key-error" className="m-0 mt-1.5 font-mono text-xs text-redpen">
+          Start with a letter; then letters, digits, dots, dashes or underscores.
         </p>
       )}
 
-      <div className="flex items-center gap-2">
-        <button
-          type="submit"
-          disabled={loading || !canSubmit}
-          className="flex-1 h-9 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-2 focus:ring-offset-slate-900"
-        >
-          {loading ? 'Adding…' : 'Add Rule'}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={loading}
-          className="h-9 px-3 text-xs text-slate-400 hover:text-slate-100 transition-colors disabled:opacity-50"
-        >
-          Cancel
-        </button>
-      </div>
+      <label htmlFor="add-rule-type" className="label mb-2 mt-4 block text-ink2">Type</label>
+      <TypeSelect id="add-rule-type" value={ruleType} onChange={setRuleType} disabled={loading} />
+
+      <label htmlFor="add-rule-text" className="label mb-2 mt-4 block text-ink2">Rule</label>
+      <textarea
+        id="add-rule-text"
+        value={ruleText}
+        onChange={(e) => setRuleText(e.target.value)}
+        placeholder="The Salt Road has been impassable since the Drowning of Ostra."
+        rows={3}
+        className="field resize-y"
+        disabled={loading}
+      />
+
+      {error && <p role="alert" className="m-0 mt-3 font-mono text-xs text-redpen">{error}</p>}
+      <FormActions loading={loading} canSubmit={canSubmit} submitLabel="Add rule" busyLabel="Adding…" onCancel={onCancel} />
     </form>
   );
 }
 
-// ── FilterBar ──────────────────────────────────────────────────────────────────
+// ── Panel ──────────────────────────────────────────────────────────────────────
 
-function FilterBar({
-  typeFilter,
-  activeFilter,
-  onTypeChange,
-  onActiveChange,
-}: {
-  typeFilter: string;
-  activeFilter: ActiveFilter;
-  onTypeChange: (value: string) => void;
-  onActiveChange: (value: ActiveFilter) => void;
-}) {
-  const selectCls =
-    'bg-slate-800 border border-slate-700 text-slate-300 text-[11px] rounded-md px-2 py-1.5 ' +
-    'focus:outline-none focus:ring-1 focus:ring-violet-500 focus:border-violet-500 transition-colors';
-
-  return (
-    <div className="flex items-center gap-2">
-      <select
-        aria-label="Filter by rule type"
-        value={typeFilter}
-        onChange={(e) => onTypeChange(e.target.value)}
-        className={selectCls}
-      >
-        <option value="">All types</option>
-        {RULE_TYPES.map((t) => (
-          <option key={t} value={t}>
-            {t}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Filter by active state"
-        value={activeFilter}
-        onChange={(e) => onActiveChange(e.target.value as ActiveFilter)}
-        className={selectCls}
-      >
-        <option value="ALL">All states</option>
-        <option value="ACTIVE">Active</option>
-        <option value="INACTIVE">Inactive</option>
-      </select>
-    </div>
-  );
-}
-
-// ── Skeleton ───────────────────────────────────────────────────────────────────
-
-function RulesListSkeleton() {
-  return (
-    <div className="space-y-2">
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="h-14 bg-slate-800 rounded-lg animate-pulse" />
-      ))}
-    </div>
-  );
-}
-
-// ── RulesPanel ─────────────────────────────────────────────────────────────────
-
+/** The project's rules: the canon every manuscript is checked against. */
 export function RulesPanel({ projectId }: { projectId: string }) {
-  const [rules, setRules] = useState<Rule[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
   const [typeFilter, setTypeFilter] = useState('');
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('ALL');
+  const [showForm, setShowForm] = useState(false);
+  // Results are tagged with the filter they were fetched for, so "loading" is
+  // derived (tag differs from the current filter) rather than set in an effect.
+  const filterKey = `${typeFilter}|${activeFilter}`;
+  const [result, setResult] = useState<{ key: string; rules: Rule[]; error: string | null } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-
     const filters = {
       rule_type: typeFilter || undefined,
-      is_active:
-        activeFilter === 'ALL' ? undefined : activeFilter === 'ACTIVE',
+      is_active: activeFilter === 'ALL' ? undefined : activeFilter === 'ACTIVE',
     };
-
     ruleService
       .getByProject(projectId, filters)
-      .then((data) => {
-        if (!cancelled) {
-          setRules(data);
-          setLoading(false);
-        }
+      .then((rules) => {
+        if (!cancelled) setResult({ key: filterKey, rules, error: null });
       })
-      .catch(() => {
-        if (!cancelled) setLoading(false);
+      .catch((err: unknown) => {
+        if (!cancelled) setResult({ key: filterKey, rules: [], error: err instanceof Error ? err.message : 'Could not load rules.' });
       });
-
     return () => {
       cancelled = true;
     };
-  }, [projectId, typeFilter, activeFilter]);
+  }, [projectId, typeFilter, activeFilter, filterKey]);
 
-  const handleRuleAdded = (rule: Rule) => {
-    setRules((prev) => [rule, ...prev]);
-    setShowForm(false);
-  };
-
-  const handleRuleUpdated = (updated: Rule) => {
-    setRules((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-  };
+  const loading = result?.key !== filterKey;
+  const rules = result?.rules ?? [];
+  const setRules = (update: (prev: Rule[]) => Rule[]) =>
+    setResult((prev) => (prev ? { ...prev, rules: update(prev.rules) } : prev));
+  const filtered = typeFilter !== '' || activeFilter !== 'ALL';
 
   return (
-    <div className="h-full flex flex-col">
-      {/* Header */}
-      <div className="px-6 pt-6 pb-4 border-b border-slate-800 shrink-0">
-        <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-1">Rules Corpus</p>
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-100">Rules Inventory</h2>
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className="text-xs font-medium text-violet-400 hover:text-violet-300 transition-colors"
-          >
-            {showForm ? 'Cancel' : '+ Add Rule'}
+    <section aria-labelledby="rulebook-title">
+      <div className="mb-5 flex items-end justify-between gap-4">
+        <div>
+          <p className="label m-0 mb-2 text-ink2">The rulebook</p>
+          <h2 id="rulebook-title" className="m-0 font-serif text-[28px] font-medium leading-tight">
+            Rules {!loading && <span className="font-mono text-[13px] font-normal text-ink2">{rules.length}</span>}
+          </h2>
+        </div>
+        {!showForm && (
+          <button type="button" className="btn" onClick={() => setShowForm(true)}>
+            Add rule
           </button>
-        </div>
-        <div className="mt-3">
-          <FilterBar
-            typeFilter={typeFilter}
-            activeFilter={activeFilter}
-            onTypeChange={setTypeFilter}
-            onActiveChange={setActiveFilter}
-          />
-        </div>
-      </div>
-
-      {/* Inline add form */}
-      {showForm && (
-        <div className="px-4 py-4 border-b border-slate-800 bg-slate-800/30 shrink-0">
-          <AddRuleForm
-            projectId={projectId}
-            onAdded={handleRuleAdded}
-            onCancel={() => setShowForm(false)}
-          />
-        </div>
-      )}
-
-      {/* Rules list */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2">
-        {loading ? (
-          <RulesListSkeleton />
-        ) : rules.length === 0 ? (
-          <p className="text-sm text-slate-500 text-center py-10">
-            {typeFilter || activeFilter !== 'ALL'
-              ? 'No rules match the current filters.'
-              : 'No rules yet. Add one above.'}
-          </p>
-        ) : (
-          rules.map((rule) => (
-            <RuleItem
-              key={rule.id}
-              rule={rule}
-              onDeleted={() => setRules((prev) => prev.filter((r) => r.id !== rule.id))}
-              onUpdated={handleRuleUpdated}
-            />
-          ))
         )}
       </div>
-    </div>
+
+      {showForm && (
+        <AddRuleForm
+          projectId={projectId}
+          onAdded={(rule) => {
+            setRules((prev) => [rule, ...prev]);
+            setShowForm(false);
+          }}
+          onCancel={() => setShowForm(false)}
+        />
+      )}
+
+      <div className="mb-2 grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="sr-only">Filter by type</span>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="field cursor-pointer py-2 font-mono text-xs">
+            <option value="">All types</option>
+            {RULE_TYPES.map((t) => (
+              <option key={t} value={t}>{RULE_TYPE_LABEL[t]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="sr-only">Filter by state</span>
+          <select value={activeFilter} onChange={(e) => setActiveFilter(e.target.value as ActiveFilter)} className="field cursor-pointer py-2 font-mono text-xs">
+            <option value="ALL">On and off</option>
+            <option value="ACTIVE">On only</option>
+            <option value="INACTIVE">Off only</option>
+          </select>
+        </label>
+      </div>
+
+      {loading ? (
+        <ul aria-hidden="true" className="m-0 list-none p-0">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <li key={i} className="space-y-2.5 border-t border-line py-5">
+              <div className="h-3 w-32 bg-line motion-safe:animate-pulse" />
+              <div className="h-3 w-full bg-line motion-safe:animate-pulse" />
+              <div className="h-3 w-2/3 bg-line motion-safe:animate-pulse" />
+            </li>
+          ))}
+        </ul>
+      ) : result?.error ? (
+        <p role="alert" className="m-0 border-t border-line py-6 font-serif text-[16px] italic text-ink2">
+          The rules couldn’t be loaded. {result.error}
+        </p>
+      ) : rules.length === 0 ? (
+        <p className="m-0 border-t border-line py-6 font-serif text-[16px] italic leading-relaxed text-ink2">
+          {filtered
+            ? 'No rules match these filters.'
+            : 'No rules yet. Write down what must stay true in this world: who lost which hand, what the magic can’t do, which roads are closed.'}
+        </p>
+      ) : (
+        <ul className="m-0 list-none border-b border-line p-0">
+          {rules.map((rule) => (
+            <RuleRow
+              key={rule.id}
+              rule={rule}
+              onDeleted={() => {
+                setRules((prev) => prev.filter((r) => r.id !== rule.id));
+                  }}
+              onUpdated={(updated) => {
+                setRules((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                  }}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

@@ -1,127 +1,87 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { reportService } from '@services/reportService';
+import { StatusDot, type StatusTone } from '@components/ui/StatusDot';
+import { fullDate, timeAgo } from '@utils/time';
 import type { ReportListItem } from '@/types/api';
 
-// ── Status badge ─────────────────────────────────────────────────────────────
-
-const STATUS_CLS: Record<ReportListItem['status'], string> = {
-  COMPLETE: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-  FAILED: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
-  RUNNING: 'bg-violet-500/10 text-violet-400 border-violet-500/30',
-  PENDING: 'bg-slate-700/40 text-slate-400 border-slate-600',
+const STATUS: Record<ReportListItem['status'], { tone: StatusTone; label: string }> = {
+  COMPLETE: { tone: 'ok', label: 'Complete' },
+  RUNNING: { tone: 'busy', label: 'Reading' },
+  PENDING: { tone: 'busy', label: 'Queued' },
+  FAILED: { tone: 'failed', label: 'Failed' },
 };
 
-function StatusBadge({ status }: { status: ReportListItem['status'] }) {
-  return (
-    <span
-      className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border shrink-0 ${STATUS_CLS[status]}`}
-    >
-      {status}
-    </span>
-  );
-}
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
-// ── History row ──────────────────────────────────────────────────────────────
-
-function HistoryRow({ item, onOpen }: { item: ReportListItem; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-5 py-4 flex items-center justify-between gap-4 hover:border-slate-700 hover:bg-slate-800/50 transition-colors text-left"
-    >
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-100 truncate">
-          {item.target_document_title ?? 'Untitled manuscript'}
-        </p>
-        <p className="text-xs text-slate-500 mt-0.5">{formatDateTime(item.created_at)}</p>
-      </div>
-      <div className="flex items-center gap-3 shrink-0">
-        <StatusBadge status={item.status} />
-        <span className="text-sm text-violet-400">→</span>
-      </div>
-    </button>
-  );
-}
-
-// ── Panel ────────────────────────────────────────────────────────────────────
-
+/** Past analyses of this project's manuscripts, newest first. */
 export function AnalysisHistoryPanel({ projectId }: { projectId: string }) {
-  const [items, setItems] = useState<ReportListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const navigate = useNavigate();
+  // Keyed by projectId in the parent, so the initial state is always "loading".
+  const [state, setState] = useState<
+    { kind: 'loading' } | { kind: 'ready'; items: ReportListItem[] } | { kind: 'error'; message: string }
+  >({ kind: 'loading' });
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-
     reportService
       .listForProject(projectId)
       .then((res) => {
-        if (!cancelled) setItems(res.items);
+        if (!cancelled) setState({ kind: 'ready', items: res.items });
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load analysis history.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setState({ kind: 'error', message: err instanceof Error ? err.message : 'Could not load reports.' });
       });
-
     return () => {
       cancelled = true;
     };
   }, [projectId]);
 
   return (
-    <div className="mt-10 pt-8 border-t border-slate-800">
-      <div className="mb-4">
-        <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-1">
-          Past Analyses
-        </p>
-        <h2 className="text-base font-semibold text-slate-100">Analysis History</h2>
-      </div>
+    <section aria-labelledby="reports-title">
+      <p className="label m-0 mb-2 text-ink2">Marked up</p>
+      <h2 id="reports-title" className="m-0 mb-5 font-serif text-[28px] font-medium leading-tight">
+        Reports{' '}
+        {state.kind === 'ready' && <span className="font-mono text-[13px] font-normal text-ink2">{state.items.length}</span>}
+      </h2>
 
-      {loading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-16 bg-slate-900 border border-slate-800 rounded-xl animate-pulse" />
-          ))}
+      {state.kind === 'loading' ? (
+        <div aria-hidden="true" className="space-y-3 border-t border-line py-5">
+          <div className="h-3.5 w-56 bg-line motion-safe:animate-pulse" />
+          <div className="h-3 w-32 bg-line motion-safe:animate-pulse" />
         </div>
-      ) : error ? (
-        <div role="alert" className="px-4 py-3 bg-rose-500/10 border border-rose-500/30 rounded-lg">
-          <p className="text-sm text-rose-400">{error}</p>
-        </div>
-      ) : items.length === 0 ? (
-        <p className="text-sm text-slate-500 text-center py-6">
-          No analyses run yet. Upload a manuscript and click “Analyze Continuity” to generate
-          your first report.
+      ) : state.kind === 'error' ? (
+        <p role="alert" className="m-0 border-t border-line py-6 font-serif text-[16px] italic text-ink2">
+          The reports couldn’t be loaded. {state.message}
+        </p>
+      ) : state.items.length === 0 ? (
+        <p className="m-0 border-t border-line py-6 font-serif text-[17px] italic text-ink2">
+          No reports yet. Analyse a manuscript and its marked-up copy will appear here.
         </p>
       ) : (
-        <div className="space-y-3">
-          {items.map((item) => (
-            <HistoryRow
-              key={item.report_id}
-              item={item}
-              onOpen={() => navigate(`/projects/${projectId}/reports/${item.report_id}`)}
-            />
-          ))}
-        </div>
+        <ul className="m-0 list-none border-b border-line p-0">
+          {state.items.map((item) => {
+            const status = STATUS[item.status] ?? { tone: 'none' as const, label: item.status };
+            return (
+              <li key={item.report_id} className="border-t border-line">
+                <Link
+                  to={`/projects/${projectId}/reports/${item.report_id}`}
+                  className="group grid gap-x-8 gap-y-2 py-4 text-ink no-underline md:grid-cols-[minmax(0,1fr)_9rem_8rem] md:items-center"
+                >
+                  <span className="truncate font-serif text-lg italic group-hover:text-redpen">
+                    {item.target_document_title ?? 'Untitled manuscript'}
+                  </span>
+                  <span className="flex items-center gap-2.5 font-mono text-[13px]">
+                    <StatusDot tone={status.tone} />
+                    {status.label}
+                  </span>
+                  <span className="flex items-center gap-4 font-mono text-xs text-ink2 md:justify-end">
+                    <time dateTime={item.created_at} title={fullDate(item.created_at)}>{timeAgo(item.created_at)}</time>
+                    <span aria-hidden="true" className="hidden text-base group-hover:text-redpen md:inline">→</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </div>
+    </section>
   );
 }
