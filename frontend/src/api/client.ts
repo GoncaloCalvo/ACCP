@@ -16,12 +16,32 @@ axiosInstance.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * FastAPI's `detail` is a string for HTTPException but a list of
+ * `{loc, msg, type}` objects for a 422 validation error. Turn either into one
+ * readable sentence (passing the list to `new Error` gave "[object Object]").
+ */
+function detailMessage(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((d) => (d && typeof d === 'object' && 'msg' in d ? String((d as { msg: unknown }).msg) : null))
+      .filter((m): m is string => Boolean(m))
+      .map((m) => m.replace(/^Value error, /, ''));
+    return msgs.length ? msgs.join(' ') : null;
+  }
+  return null;
+}
+
 // Normalise error responses; handle auth expiry and 404 guards
 axiosInstance.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
     if (axios.isAxiosError(error)) {
-      if (error.response?.status === 401) {
+      // An expired session anywhere sends you to sign in — but a 401 from the
+      // auth endpoints themselves is just a wrong password: let the form show it.
+      const isAuthCall = error.config?.url?.startsWith('/auth/') ?? false;
+      if (error.response?.status === 401 && !isAuthCall) {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
         window.location.href = '/auth';
       }
@@ -32,7 +52,7 @@ axiosInstance.interceptors.response.use(
       }
       return Promise.reject(
         new Error(
-          (error.response?.data as { detail?: string } | undefined)?.detail ??
+          detailMessage((error.response?.data as { detail?: unknown } | undefined)?.detail) ??
             error.message ??
             'An unknown error occurred.',
         ),

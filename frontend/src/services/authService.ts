@@ -3,7 +3,8 @@ import { axiosInstance } from './axiosInstance';
 interface RegisterPayload {
   email: string;
   password: string;
-  tenantName?: string;
+  /** Shown in the top bar (JWT `name` claim). */
+  displayName?: string;
 }
 
 interface LoginPayload {
@@ -21,7 +22,7 @@ export const authService = {
     await axiosInstance.post('/auth/register', {
       email: payload.email,
       password: payload.password,
-      tenant_name: payload.tenantName,
+      display_name: payload.displayName,
     });
   },
 

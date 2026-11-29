@@ -23,6 +23,15 @@
   body {
     @apply bg-desk text-ink font-serif antialiased;
   }
+  /* Chrome paints autofilled inputs pale blue/yellow; keep them on the desk. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: rgb(var(--ink));
+    caret-color: rgb(var(--ink));
+    box-shadow: 0 0 0 1000px rgb(var(--desk)) inset;
+    transition: background-color 9999s ease-out 0s;
+  }
   :focus-visible {
     outline: 2px solid rgb(var(--blue));
     outline-offset: 3px;
