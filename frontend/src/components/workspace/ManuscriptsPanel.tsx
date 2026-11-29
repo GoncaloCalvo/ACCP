@@ -28,6 +28,10 @@ function toDisplayDoc(item: DocumentListItem): DisplayDoc {
 
 const ACCEPTED_EXTENSIONS = ['.txt', '.md', '.docx'];
 
+/** Ingestion states the Celery worker has not finished yet (READY / FAILED are terminal). */
+const IN_FLIGHT_STATUSES = new Set(['PENDING', 'EXTRACTING', 'VECTORIZING']);
+const POLL_INTERVAL_MS = 2000;
+
 function isAccepted(file: File): boolean {
   const name = file.name.toLowerCase();
   return ACCEPTED_EXTENSIONS.some((ext) => name.endsWith(ext));
@@ -51,7 +55,9 @@ const DOC_STATUS_CLS: Record<string, string> = {
 };
 
 function DocStatusBadge({ status }: { status: string }) {
-  const cls = DOC_STATUS_CLS[status] ?? 'bg-violet-500/10 text-violet-400 border-violet-500/30';
+  const cls =
+    DOC_STATUS_CLS[status] ??
+    'bg-violet-500/10 text-violet-400 border-violet-500/30 animate-pulse';
   return (
     <span
       className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border shrink-0 ${cls}`}
@@ -89,6 +95,10 @@ function DocumentRow({
   onGenerateReport: () => void;
 }) {
   const analyzable = doc.status === 'READY';
+  const disabledReason =
+    doc.status === 'FAILED'
+      ? 'Processing failed — re-upload the file'
+      : 'Available once processing completes';
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl px-5 py-4 flex items-center justify-between gap-4 hover:border-slate-700 transition-colors">
       <div className="min-w-0">
@@ -104,7 +114,7 @@ function DocumentRow({
         type="button"
         onClick={onGenerateReport}
         disabled={isGenerating || !analyzable}
-        title={analyzable ? undefined : 'Available once processing completes'}
+        title={analyzable ? undefined : disabledReason}
         className="shrink-0 bg-violet-600/10 hover:bg-violet-600/20 text-violet-400 border border-violet-600/20 text-xs font-medium px-3 py-1.5 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
       >
         {isGenerating ? 'Starting…' : 'Analyze Continuity →'}
@@ -143,6 +153,17 @@ export function ManuscriptsPanel({ projectId }: { projectId: string }) {
     setLoadingDocs(true);
     void loadDocuments();
   }, [loadDocuments]);
+
+  // Upload returns 202 while the worker extracts + vectorizes in the background.
+  // Poll the list only while some version is still in flight, so a new upload
+  // flips to READY (and becomes analyzable) without a page reload, and the
+  // interval stops on its own once every row is terminal.
+  const hasInFlight = docs.some((d) => IN_FLIGHT_STATUSES.has(d.status));
+  useEffect(() => {
+    if (!hasInFlight) return;
+    const id = setInterval(() => { void loadDocuments(); }, POLL_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [hasInFlight, loadDocuments]);
 
   const handleUpload = async (file: File) => {
     if (!isAccepted(file)) {
