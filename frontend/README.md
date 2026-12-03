@@ -35,17 +35,30 @@ npx tsc -b --noEmit  # type-check only
 
 The dev server proxies API calls to the backend and aliases import paths — see
 `vite.config.ts` (proxy + `@`, `@components`, `@contexts`, `@hooks`, `@services`, `@utils`).
-The API base URL is `http://localhost:8000/api/v1` (`src/api/client.ts`).
+The SPA calls the API at the relative path `/api/v1`, which the dev server proxies to the
+backend (`VITE_PROXY_TARGET`, default `http://localhost:8000`; docker compose points it at
+`http://api:8000`). Set `VITE_API_BASE_URL` at build time if the SPA and API live on different origins.
 
 ## Layout
 
 ```
 src/
-├── api/          # axios instance + interceptors
-├── components/   # ProtectedRoute, workspace panels (rules, manuscripts, history)
-├── context/      # AuthContext, ProjectContext
-├── hooks/        # useReportPoller (2s analysis polling)
-├── pages/        # AuthPage, DashboardPage, WorkspacePage, ReportPage
+├── api/          # axios instance + interceptors (Bearer token, error normalisation)
+├── components/
+│   ├── layout/   # TopBar shared by every signed-in page
+│   ├── report/   # ManuscriptSheet (draft with in-place marks), MarginNote, mark styles
+│   ├── workspace/# ManuscriptsPanel, RulesPanel, AnalysisHistoryPanel
+│   └── ui/       # StatusDot
+├── context/      # AuthContext, ProjectContext (+ useAuth / useProject hooks)
+├── hooks/        # useReportPoller (2 s polling until COMPLETE / FAILED)
+├── pages/        # AuthPage, DashboardPage, WorkspacePage, ReportPage (lazy-loaded)
 ├── services/     # typed API wrappers (auth, project, rule, document, report)
-└── types/        # shared API/auth TypeScript types
+├── types/        # API and auth types, written against the backend schemas
+└── utils/        # locatePassages (mirrors the backend grounding check), time
 ```
+
+## Design
+
+"Red Pencil": a dark editorial look. Colour tokens are RGB-triplet CSS variables in
+`src/index.css`, mapped to Tailwind names in `tailwind.config.js`. Type is Newsreader and
+IBM Plex Mono. Severity is drawn as underline *style*, never colour alone.

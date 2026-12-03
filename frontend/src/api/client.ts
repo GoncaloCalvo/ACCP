@@ -3,7 +3,10 @@ import axios from 'axios';
 const TOKEN_STORAGE_KEY = 'accp_auth_token';
 
 export const axiosInstance = axios.create({
-  baseURL: 'http://localhost:8000/api/v1',
+  // Relative by default: the Vite dev server proxies /api to the backend
+  // (localhost:8000, or api:8000 under docker compose). Set VITE_API_BASE_URL
+  // at build time when the SPA and the API are served from different origins.
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api/v1',
   timeout: 30_000,
 });
 
