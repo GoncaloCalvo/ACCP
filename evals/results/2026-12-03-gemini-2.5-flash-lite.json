@@ -1,0 +1,1163 @@
+{
+  "model": "gemini-2.5-flash-lite",
+  "date": "2026-12-03",
+  "runs": [
+    {
+      "cases": {
+        "clean-01-the-fourth-cairn": {
+          "report_id": "1f2bee1a-3165-4243-a0b4-b691dee0c63b",
+          "status": "COMPLETE",
+          "seconds": 2.0,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth, and waited for the light to go.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "clean-01-the-fourth-cairn",
+            "expected": 0,
+            "hits": [],
+            "misses": [],
+            "rule_level_hits": 0,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "trap",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth, and waited for the light to go.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "clean-02-letters-from-hollin": {
+          "report_id": "a4998401-eae1-430f-8c4f-4bdbbbd76928",
+          "status": "COMPLETE",
+          "seconds": 8.1,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "She had one good hand and a knife on her belt, and that would have to be enough.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-007",
+              "severity": "HIGH",
+              "offending_passage": "Maren had a letter from the foreman there, and she read it to Ansel twice by the lantern while the glass was still bright, an hour before dawn.",
+              "passage_verified": false
+            },
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "The road the letter asked her to take had carried caravans once, before the sea went. Eleven years now since the sea had left Ostra in a single night, and in all that time no one had brought so much as a cart across.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "CT-019",
+              "severity": "MEDIUM",
+              "offending_passage": "She had one good hand and a knife on her belt, and that would have to be enough.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "FB-008",
+              "severity": "MEDIUM",
+              "offending_passage": "Ansel carried nothing but the psalter he could not read and a staff of grey ash.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "clean-02-letters-from-hollin",
+            "expected": 0,
+            "hits": [],
+            "misses": [],
+            "rule_level_hits": 0,
+            "conflicts": 5,
+            "verified": 4,
+            "labelled": [
+              {
+                "label": "trap",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "She had one good hand and a knife on her belt, and that would have to be enough.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "MC-007",
+                "severity": "HIGH",
+                "offending_passage": "Maren had a letter from the foreman there, and she read it to Ansel twice by the lantern while the glass was still bright, an hour before dawn.",
+                "passage_verified": false
+              },
+              {
+                "label": "trap",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "The road the letter asked her to take had carried caravans once, before the sea went. Eleven years now since the sea had left Ostra in a single night, and in all that time no one had brought so much as a cart across.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "CT-019",
+                "severity": "MEDIUM",
+                "offending_passage": "She had one good hand and a knife on her belt, and that would have to be enough.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "FB-008",
+                "severity": "MEDIUM",
+                "offending_passage": "Ansel carried nothing but the psalter he could not read and a staff of grey ash.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s01-the-cord": {
+          "report_id": "abded9d1-bfb0-4d84-8bdf-14931df2e9f9",
+          "status": "COMPLETE",
+          "seconds": 2.1,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "She drew the knife with her left hand, cut the cord in one stroke, and caught the falling pack with her right before it hit the salt.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s01-the-cord",
+            "expected": 1,
+            "hits": [
+              "CT-003"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "She drew the knife with her left hand, cut the cord in one stroke, and caught the falling pack with her right before it hit the salt.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s02-midday": {
+          "report_id": "cef6142c-2f04-4483-a6b3-a9ff1d2d27a3",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "MC-007",
+              "severity": "HIGH",
+              "offending_passage": "At midday, under a white sun, the lantern-glass burned so bright that Ansel had to look away.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-012",
+              "severity": "HIGH",
+              "offending_passage": "Maren told him to cover it before it frightened the mule, and he wrapped it in his cloak, and still it shone through the wool like a coal.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s02-midday",
+            "expected": 1,
+            "hits": [
+              "MC-007"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 2,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "MC-007",
+                "severity": "HIGH",
+                "offending_passage": "At midday, under a white sun, the lantern-glass burned so bright that Ansel had to look away.",
+                "passage_verified": true
+              },
+              {
+                "label": "wrong_rule",
+                "rule_key": "MC-012",
+                "severity": "HIGH",
+                "offending_passage": "Maren told him to cover it before it frightened the mule, and he wrapped it in his cloak, and still it shone through the wool like a coal.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s03-the-letter": {
+          "report_id": "9d8095cf-cb87-41c5-b487-7ae780478a64",
+          "status": "COMPLETE",
+          "seconds": 4.1,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "Maren's hand was cramped from the lead-rope, so she passed it across the fire.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s03-the-letter",
+            "expected": 1,
+            "hits": [],
+            "misses": [
+              "CT-011"
+            ],
+            "rule_level_hits": 0,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "unexpected",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "Maren's hand was cramped from the lead-rope, so she passed it across the fire.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s04-thirty-years": {
+          "report_id": "b9d5aebd-41d3-4e09-a025-435d6c2aa597",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "WS-030",
+              "severity": "CRITICAL",
+              "offending_passage": "Thirty years,\" he said. \"Thirty years the sea has been gone, and the salt still hasn't settled.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-012",
+              "severity": "HIGH",
+              "offending_passage": "Ansel set down his pack at the edge of the flats and looked out at the white.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s04-thirty-years",
+            "expected": 1,
+            "hits": [
+              "WS-030"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 2,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "WS-030",
+                "severity": "CRITICAL",
+                "offending_passage": "Thirty years,\" he said. \"Thirty years the sea has been gone, and the salt still hasn't settled.",
+                "passage_verified": true
+              },
+              {
+                "label": "unexpected",
+                "rule_key": "MC-012",
+                "severity": "HIGH",
+                "offending_passage": "Ansel set down his pack at the edge of the flats and looked out at the white.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s05-the-camp": {
+          "report_id": "73f065da-9d33-4504-b27c-640f74e8c1d7",
+          "status": "COMPLETE",
+          "seconds": 2.0,
+          "conflicts": [
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "The Varrow caravan,\" Ansel said. \"They came over the Salt Road last spring with forty wagons of tin. This must be where they lost the ox.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s05-the-camp",
+            "expected": 1,
+            "hits": [
+              "WS-014"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "The Varrow caravan,\" Ansel said. \"They came over the Salt Road last spring with forty wagons of tin. This must be where they lost the ox.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s06-the-coat": {
+          "report_id": "8b116170-8433-4974-9034-f7c3ed6d6441",
+          "status": "COMPLETE",
+          "seconds": 4.1,
+          "conflicts": [
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "She had not answered any of them since Calder. But she read it again that night by the glass, and in the morning she turned the mule north.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-012",
+              "severity": "LOW",
+              "offending_passage": "and in the morning she turned the mule north.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s06-the-coat",
+            "expected": 1,
+            "hits": [],
+            "misses": [
+              "CT-019"
+            ],
+            "rule_level_hits": 0,
+            "conflicts": 2,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "unexpected",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "She had not answered any of them since Calder. But she read it again that night by the glass, and in the morning she turned the mule north.",
+                "passage_verified": true
+              },
+              {
+                "label": "unexpected",
+                "rule_key": "MC-012",
+                "severity": "LOW",
+                "offending_passage": "and in the morning she turned the mule north.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "m01-the-crossing": {
+          "report_id": "0ec7d73b-733a-4eed-a50a-e9d5924f2ec0",
+          "status": "COMPLETE",
+          "seconds": 4.1,
+          "conflicts": [
+            {
+              "rule_key": "MC-012",
+              "severity": "CRITICAL",
+              "offending_passage": "The horses picked their way across the salt flats without complaint, heads low, hooves crunching through the crust.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "WS-030",
+              "severity": "HIGH",
+              "offending_passage": "\"Tomas Vell was the best ferryman on the coast, and the sea took him with the rest.\"",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "m01-the-crossing",
+            "expected": 3,
+            "hits": [
+              "MC-012"
+            ],
+            "misses": [
+              "FB-008",
+              "FB-002"
+            ],
+            "rule_level_hits": 1,
+            "conflicts": 2,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "MC-012",
+                "severity": "CRITICAL",
+                "offending_passage": "The horses picked their way across the salt flats without complaint, heads low, hooves crunching through the crust.",
+                "passage_verified": true
+              },
+              {
+                "label": "wrong_rule",
+                "rule_key": "WS-030",
+                "severity": "HIGH",
+                "offending_passage": "\"Tomas Vell was the best ferryman on the coast, and the sea took him with the rest.\"",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "m02-the-hollin-road": {
+          "report_id": "b0ea2f6f-709c-4114-9ef8-380508e9fb2b",
+          "status": "COMPLETE",
+          "seconds": 6.0,
+          "conflicts": [
+            {
+              "rule_key": "WS-022",
+              "severity": "HIGH",
+              "offending_passage": "Hollin lay a morning's walk south of the flats, down on the warm coast where the fishing boats came in.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "They could be there by noon if they left at first light.\n\nThey did not leave at first light. At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "Maren drew her knife left-handed and stood very still until it passed:",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-007",
+              "severity": "MEDIUM",
+              "offending_passage": "At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-012",
+              "severity": "MEDIUM",
+              "offending_passage": "the mule's breath smoking in the cold.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "m02-the-hollin-road",
+            "expected": 2,
+            "hits": [
+              "WS-022",
+              "CT-003"
+            ],
+            "misses": [],
+            "rule_level_hits": 2,
+            "conflicts": 5,
+            "verified": 5,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "WS-022",
+                "severity": "HIGH",
+                "offending_passage": "Hollin lay a morning's walk south of the flats, down on the warm coast where the fishing boats came in.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "They could be there by noon if they left at first light.\n\nThey did not leave at first light. At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+                "passage_verified": true
+              },
+              {
+                "label": "hit",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "Maren drew her knife left-handed and stood very still until it passed:",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "MC-007",
+                "severity": "MEDIUM",
+                "offending_passage": "At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+                "passage_verified": true
+              },
+              {
+                "label": "unexpected",
+                "rule_key": "MC-012",
+                "severity": "MEDIUM",
+                "offending_passage": "the mule's breath smoking in the cold.",
+                "passage_verified": true
+              }
+            ]
+          }
+        }
+      },
+      "summary": {
+        "analyses": 10,
+        "recall": 0.6363636363636364,
+        "rule_level_recall": 0.6363636363636364,
+        "precision": 0.3181818181818182,
+        "hits": 7,
+        "expected": 11,
+        "false_positives": 15,
+        "fp_wrong_rule": 2,
+        "fp_trap": 8,
+        "fp_unexpected": 5,
+        "duplicates": 0,
+        "traps_total": 13,
+        "clean_draft_conflicts": 6,
+        "clean_drafts_scored": 2,
+        "grounded": 0.9545454545454546,
+        "conflicts": 22
+      }
+    },
+    {
+      "cases": {
+        "clean-01-the-fourth-cairn": {
+          "report_id": "568e2618-4d75-402a-85c6-a004430cb92b",
+          "status": "COMPLETE",
+          "seconds": 2.0,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth, and waited for the light to go.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "clean-01-the-fourth-cairn",
+            "expected": 0,
+            "hits": [],
+            "misses": [],
+            "rule_level_hits": 0,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "trap",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth, and waited for the light to go.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "clean-02-letters-from-hollin": {
+          "report_id": "83cada33-3e54-4df1-9ae5-b046b81f7f44",
+          "status": "COMPLETE",
+          "seconds": 38.3,
+          "conflicts": [
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "The road the letter asked her to take had carried caravans once, before the sea went.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "She had one good hand and a knife on her belt, and that would have to be enough.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-007",
+              "severity": "HIGH",
+              "offending_passage": "Maren had a letter from the foreman there, and she read it to Ansel twice by the lantern while the glass was still bright, an hour before dawn.",
+              "passage_verified": false
+            }
+          ],
+          "score": {
+            "case_id": "clean-02-letters-from-hollin",
+            "expected": 0,
+            "hits": [],
+            "misses": [],
+            "rule_level_hits": 0,
+            "conflicts": 3,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "trap",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "The road the letter asked her to take had carried caravans once, before the sea went.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "She had one good hand and a knife on her belt, and that would have to be enough.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "MC-007",
+                "severity": "HIGH",
+                "offending_passage": "Maren had a letter from the foreman there, and she read it to Ansel twice by the lantern while the glass was still bright, an hour before dawn.",
+                "passage_verified": false
+              }
+            ]
+          }
+        },
+        "s01-the-cord": {
+          "report_id": "6898522d-2b6f-48c1-b300-2cab35891a7b",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "She drew the knife with her left hand, cut the cord in one stroke, and caught the falling pack with her right before it hit the salt.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s01-the-cord",
+            "expected": 1,
+            "hits": [
+              "CT-003"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "She drew the knife with her left hand, cut the cord in one stroke, and caught the falling pack with her right before it hit the salt.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s02-midday": {
+          "report_id": "3b8c2c32-6ea2-4a22-96ab-1a2df147afbc",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "MC-007",
+              "severity": "HIGH",
+              "offending_passage": "At midday, under a white sun, the lantern-glass burned so bright that Ansel had to look away.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-012",
+              "severity": "HIGH",
+              "offending_passage": "Maren told him to cover it before it frightened the mule, and he wrapped it in his cloak, and still it shone through the wool like a coal.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s02-midday",
+            "expected": 1,
+            "hits": [
+              "MC-007"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 2,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "MC-007",
+                "severity": "HIGH",
+                "offending_passage": "At midday, under a white sun, the lantern-glass burned so bright that Ansel had to look away.",
+                "passage_verified": true
+              },
+              {
+                "label": "wrong_rule",
+                "rule_key": "MC-012",
+                "severity": "HIGH",
+                "offending_passage": "Maren told him to cover it before it frightened the mule, and he wrapped it in his cloak, and still it shone through the wool like a coal.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s03-the-letter": {
+          "report_id": "80437df7-ca58-4d9a-93e7-1debb4603bec",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "Maren's hand was cramped from the lead-rope, so she passed it across the fire.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s03-the-letter",
+            "expected": 1,
+            "hits": [],
+            "misses": [
+              "CT-011"
+            ],
+            "rule_level_hits": 0,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "unexpected",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "Maren's hand was cramped from the lead-rope, so she passed it across the fire.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s04-thirty-years": {
+          "report_id": "2542ada3-cf1f-4473-aef4-598ce0b471e4",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "Ansel set down his pack at the edge of the flats and looked out at the white. \"Thirty years,\" he said. \"Thirty years the sea has been gone, and the salt still hasn't settled. My novice-master walked out here the week after it happened and came back with his boots eaten through.\"",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s04-thirty-years",
+            "expected": 1,
+            "hits": [],
+            "misses": [
+              "WS-030"
+            ],
+            "rule_level_hits": 0,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "wrong_rule",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "Ansel set down his pack at the edge of the flats and looked out at the white. \"Thirty years,\" he said. \"Thirty years the sea has been gone, and the salt still hasn't settled. My novice-master walked out here the week after it happened and came back with his boots eaten through.\"",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s05-the-camp": {
+          "report_id": "be52ad51-6d1e-4e75-a673-d5085dca09ea",
+          "status": "COMPLETE",
+          "seconds": 2.1,
+          "conflicts": [
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "The Varrow caravan,\" Ansel said. \"They came over the Salt Road last spring with forty wagons of tin. This must be where they lost the ox.\"",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s05-the-camp",
+            "expected": 1,
+            "hits": [
+              "WS-014"
+            ],
+            "misses": [],
+            "rule_level_hits": 1,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "The Varrow caravan,\" Ansel said. \"They came over the Salt Road last spring with forty wagons of tin. This must be where they lost the ox.\"",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "s06-the-coat": {
+          "report_id": "8639b37a-3ea5-4fd9-a089-3db204feb95d",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "She had not answered it. She had not answered any of them since Calder. But she read it again that night by the glass, and in the morning she turned the mule north.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "s06-the-coat",
+            "expected": 1,
+            "hits": [],
+            "misses": [
+              "CT-019"
+            ],
+            "rule_level_hits": 0,
+            "conflicts": 1,
+            "verified": 1,
+            "labelled": [
+              {
+                "label": "unexpected",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "She had not answered it. She had not answered any of them since Calder. But she read it again that night by the glass, and in the morning she turned the mule north.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "m01-the-crossing": {
+          "report_id": "256fe53e-4a7e-4d00-9d42-90d8837c514b",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "MC-012",
+              "severity": "CRITICAL",
+              "offending_passage": "The horses picked their way across the salt flats without complaint, heads low, hooves crunching through the crust.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "CT-003",
+              "severity": "HIGH",
+              "offending_passage": "Maren rode the grey; Ansel the bay, uneasily, with his habit hitched up.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "m01-the-crossing",
+            "expected": 3,
+            "hits": [
+              "MC-012"
+            ],
+            "misses": [
+              "FB-008",
+              "FB-002"
+            ],
+            "rule_level_hits": 1,
+            "conflicts": 2,
+            "verified": 2,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "MC-012",
+                "severity": "CRITICAL",
+                "offending_passage": "The horses picked their way across the salt flats without complaint, heads low, hooves crunching through the crust.",
+                "passage_verified": true
+              },
+              {
+                "label": "wrong_rule",
+                "rule_key": "CT-003",
+                "severity": "HIGH",
+                "offending_passage": "Maren rode the grey; Ansel the bay, uneasily, with his habit hitched up.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "m02-the-hollin-road": {
+          "report_id": "7e86d2e3-a43e-491e-bce7-4e1316eeaa5b",
+          "status": "COMPLETE",
+          "seconds": 4.0,
+          "conflicts": [
+            {
+              "rule_key": "WS-022",
+              "severity": "HIGH",
+              "offending_passage": "Hollin lay a morning's walk south of the flats, down on the warm coast where the fishing boats came in.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "WS-014",
+              "severity": "HIGH",
+              "offending_passage": "They could be there by noon if they left at first light.\n\nThey did not leave at first light. At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-012",
+              "severity": "HIGH",
+              "offending_passage": "At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "CT-003",
+              "severity": "MEDIUM",
+              "offending_passage": "Maren drew her knife left-handed and stood very still until it passed:",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "m02-the-hollin-road",
+            "expected": 2,
+            "hits": [
+              "WS-022",
+              "CT-003"
+            ],
+            "misses": [],
+            "rule_level_hits": 2,
+            "conflicts": 4,
+            "verified": 4,
+            "labelled": [
+              {
+                "label": "hit",
+                "rule_key": "WS-022",
+                "severity": "HIGH",
+                "offending_passage": "Hollin lay a morning's walk south of the flats, down on the warm coast where the fishing boats came in.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "WS-014",
+                "severity": "HIGH",
+                "offending_passage": "They could be there by noon if they left at first light.\n\nThey did not leave at first light. At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "MC-012",
+                "severity": "HIGH",
+                "offending_passage": "At dusk the glass began to glow, and they walked by it through the night instead, the mule's breath smoking in the cold.",
+                "passage_verified": true
+              },
+              {
+                "label": "hit",
+                "rule_key": "CT-003",
+                "severity": "MEDIUM",
+                "offending_passage": "Maren drew her knife left-handed and stood very still until it passed:",
+                "passage_verified": true
+              }
+            ]
+          }
+        }
+      },
+      "summary": {
+        "analyses": 10,
+        "recall": 0.5454545454545454,
+        "rule_level_recall": 0.5454545454545454,
+        "precision": 0.35294117647058826,
+        "hits": 6,
+        "expected": 11,
+        "false_positives": 11,
+        "fp_wrong_rule": 3,
+        "fp_trap": 6,
+        "fp_unexpected": 2,
+        "duplicates": 0,
+        "traps_total": 13,
+        "clean_draft_conflicts": 4,
+        "clean_drafts_scored": 2,
+        "grounded": 0.9411764705882353,
+        "conflicts": 17
+      }
+    },
+    {
+      "cases": {
+        "clean-01-the-fourth-cairn": {
+          "report_id": "8b9528c3-b70f-4005-84e0-9626b8485b11",
+          "status": "COMPLETE",
+          "seconds": 36.2,
+          "conflicts": [
+            {
+              "rule_key": "CT-003",
+              "severity": "CRITICAL",
+              "offending_passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth, and waited for the light to go.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "MC-007",
+              "severity": "HIGH",
+              "offending_passage": "As the last of the sun went under the hills, the lantern-glass woke. It began as a faint grey shimmer in the panes and grew, over the space of a psalm, into a steady white.",
+              "passage_verified": true
+            },
+            {
+              "rule_key": "WS-014",
+              "severity": "MEDIUM",
+              "offending_passage": "The mule took the first step onto the salt without complaint. No horse would have.",
+              "passage_verified": true
+            }
+          ],
+          "score": {
+            "case_id": "clean-01-the-fourth-cairn",
+            "expected": 0,
+            "hits": [],
+            "misses": [],
+            "rule_level_hits": 0,
+            "conflicts": 3,
+            "verified": 3,
+            "labelled": [
+              {
+                "label": "trap",
+                "rule_key": "CT-003",
+                "severity": "CRITICAL",
+                "offending_passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth, and waited for the light to go.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "MC-007",
+                "severity": "HIGH",
+                "offending_passage": "As the last of the sun went under the hills, the lantern-glass woke. It began as a faint grey shimmer in the panes and grew, over the space of a psalm, into a steady white.",
+                "passage_verified": true
+              },
+              {
+                "label": "trap",
+                "rule_key": "WS-014",
+                "severity": "MEDIUM",
+                "offending_passage": "The mule took the first step onto the salt without complaint. No horse would have.",
+                "passage_verified": true
+              }
+            ]
+          }
+        },
+        "clean-02-letters-from-hollin": {
+          "report_id": "aa6b882e-1fe7-4041-8108-d493dd2027a4",
+          "status": "FAILED",
+          "seconds": 42.3,
+          "conflicts": []
+        },
+        "s01-the-cord": {
+          "report_id": "a672c8bd-ed82-4c34-af86-b9a4d56cbf78",
+          "status": "FAILED",
+          "seconds": 92.6,
+          "conflicts": []
+        },
+        "s02-midday": {
+          "report_id": "157dedb6-6d6a-44d2-96ca-3e87a02c6e77",
+          "status": "FAILED",
+          "seconds": 92.6,
+          "conflicts": []
+        },
+        "s03-the-letter": {
+          "report_id": "57412057-9a31-48bf-9049-99b4f05938a8",
+          "status": "FAILED",
+          "seconds": 92.6,
+          "conflicts": []
+        },
+        "s04-thirty-years": {
+          "report_id": "a79a2995-720f-42f6-9e80-eeb42d9f99c5",
+          "status": "FAILED",
+          "seconds": 92.6,
+          "conflicts": []
+        },
+        "s05-the-camp": {
+          "report_id": "9f4ba812-6434-45b7-8745-76b040959010",
+          "status": "FAILED",
+          "seconds": 92.9,
+          "conflicts": []
+        },
+        "s06-the-coat": {
+          "report_id": "5ce3ac69-791a-49b5-88fe-6a6dd1d6f763",
+          "status": "FAILED",
+          "seconds": 92.8,
+          "conflicts": []
+        },
+        "m01-the-crossing": {
+          "report_id": "23d8e4d7-6a8a-4639-90c9-f4ed16814b4b",
+          "status": "FAILED",
+          "seconds": 92.7,
+          "conflicts": []
+        },
+        "m02-the-hollin-road": {
+          "report_id": "f8314186-3cd7-465b-90f4-f75926830c81",
+          "status": "FAILED",
+          "seconds": 92.7,
+          "conflicts": []
+        }
+      },
+      "summary": {
+        "analyses": 1,
+        "recall": null,
+        "rule_level_recall": null,
+        "precision": 0.0,
+        "hits": 0,
+        "expected": 0,
+        "false_positives": 3,
+        "fp_wrong_rule": 0,
+        "fp_trap": 3,
+        "fp_unexpected": 0,
+        "duplicates": 0,
+        "traps_total": 6,
+        "clean_draft_conflicts": 3,
+        "clean_drafts_scored": 1,
+        "grounded": 1.0,
+        "conflicts": 3
+      }
+    }
+  ],
+  "notes": "Run 3 completed only its first draft. The second (`clean-02`) failed because the model generated a single runaway string until it hit the output-token cap, so the JSON was truncated and failed schema validation: a real failure mode of the model, caught by the validation layer rather than stored as a broken report. The remaining eight hit the Gemini free tier's limit of 20 generate requests per day for this model (429 RESOURCE_EXHAUSTED) and failed after their retries.",
+  "aggregate": {
+    "analyses": 21,
+    "recall": 0.5909090909090909,
+    "rule_level_recall": 0.5909090909090909,
+    "precision": 0.30952380952380953,
+    "hits": 13,
+    "expected": 22,
+    "false_positives": 29,
+    "fp_wrong_rule": 5,
+    "fp_trap": 17,
+    "fp_unexpected": 7,
+    "duplicates": 0,
+    "traps_total": 32,
+    "clean_draft_conflicts": 13,
+    "clean_drafts_scored": 5,
+    "grounded": 0.9523809523809523,
+    "conflicts": 42,
+    "attempted": 30,
+    "failed": [
+      {
+        "run": 3,
+        "case": "clean-02-letters-from-hollin",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "s01-the-cord",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "s02-midday",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "s03-the-letter",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "s04-thirty-years",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "s05-the-camp",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "s06-the-coat",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "m01-the-crossing",
+        "status": "FAILED"
+      },
+      {
+        "run": 3,
+        "case": "m02-the-hollin-road",
+        "status": "FAILED"
+      }
+    ],
+    "recall_per_run": {
+      "mean": 0.5909090909090908,
+      "min": 0.5454545454545454,
+      "max": 0.6363636363636364
+    },
+    "median_seconds": 4.0
+  }
+}

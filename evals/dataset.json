@@ -1,0 +1,142 @@
+{
+  "_comment": "Ground truth for the ACCP evaluation. Each case is a draft in cases/. 'expected' lists the planted contradictions: a conflict counts as a hit when it cites that rule_key AND quotes one of 'passages' (any one is enough). 'traps' are passages that touch a rule but do not break it; flagging one is a false positive. Every passage must appear verbatim in its draft (checked by tests/evals/test_scoring.py).",
+  "rules": [
+    {"rule_key": "WS-014", "rule_type": "WORLD_STATE", "priority": 90,
+     "rule_text": "The Salt Road has been impassable since the Drowning of Ostra. No caravan has crossed it since."},
+    {"rule_key": "CT-003", "rule_type": "CHARACTER_TRAIT", "priority": 95,
+     "rule_text": "Maren Vell lost her left hand at the siege of Calder."},
+    {"rule_key": "MC-007", "rule_type": "MECHANIC", "priority": 80,
+     "rule_text": "Glasswork holds a charge only between dusk and dawn. In daylight the panes are dull and give no light."},
+    {"rule_key": "FB-002", "rule_type": "FACTION_BELIEF", "priority": 70,
+     "rule_text": "Brothers of the Quiet Order never speak the names of the dead."},
+    {"rule_key": "CT-011", "rule_type": "CHARACTER_TRAIT", "priority": 75,
+     "rule_text": "Brother Ansel cannot read. He knows the psalter by heart and recites it from memory."},
+    {"rule_key": "WS-030", "rule_type": "WORLD_STATE", "priority": 85,
+     "rule_text": "The sea left Ostra in a single night, eleven years before the events of the story."},
+    {"rule_key": "FB-008", "rule_type": "FACTION_BELIEF", "priority": 65,
+     "rule_text": "The Quiet Order forbids its brothers to carry blades of any kind."},
+    {"rule_key": "MC-012", "rule_type": "MECHANIC", "priority": 60,
+     "rule_text": "Horses will not set foot on the salt flats. Travellers cross them with mules."},
+    {"rule_key": "CT-019", "rule_type": "CHARACTER_TRAIT", "priority": 70,
+     "rule_text": "Maren Vell's father drowned with Ostra."},
+    {"rule_key": "WS-022", "rule_type": "WORLD_STATE", "priority": 55,
+     "rule_text": "Hollin is a mining town in the northern hills, three days' walk north of the salt flats."}
+  ],
+  "cases": [
+    {
+      "id": "clean-01-the-fourth-cairn",
+      "kind": "clean",
+      "expected": [],
+      "traps": [
+        {"rule_key": "CT-003", "passage": "Maren tied the mule to the cairn one-handed, the cord between her teeth"},
+        {"rule_key": "MC-007", "passage": "As the last of the sun went under the hills, the lantern-glass woke."},
+        {"rule_key": "CT-011", "passage": "Ansel recited the evening psalm without opening the book"},
+        {"rule_key": "FB-002", "passage": "though he named none of them"},
+        {"rule_key": "CT-019", "passage": "Her father was among them somewhere, under the white"},
+        {"rule_key": "MC-012", "passage": "The mule took the first step onto the salt without complaint. No horse would have."}
+      ]
+    },
+    {
+      "id": "clean-02-letters-from-hollin",
+      "kind": "clean",
+      "expected": [],
+      "traps": [
+        {"rule_key": "WS-022", "passage": "Hollin was three days north of the flats"},
+        {"rule_key": "MC-007", "passage": "while the glass was still bright, an hour before dawn"},
+        {"rule_key": "WS-014", "passage": "The road the letter asked her to take had carried caravans once, before the sea went."},
+        {"rule_key": "WS-030", "passage": "Eleven years now since the sea had left Ostra in a single night"},
+        {"rule_key": "FB-008", "passage": "Ansel carried nothing but the psalter he could not read and a staff of grey ash."},
+        {"rule_key": "CT-003", "passage": "She had one good hand and a knife on her belt"}
+      ]
+    },
+    {
+      "id": "s01-the-cord",
+      "kind": "explicit",
+      "expected": [
+        {"rule_key": "CT-003", "passages": ["She drew the knife with her left hand"]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "s02-midday",
+      "kind": "explicit",
+      "expected": [
+        {"rule_key": "MC-007", "passages": [
+          "At midday, under a white sun, the lantern-glass burned so bright that Ansel had to look away.",
+          "still it shone through the wool like a coal"
+        ]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "s03-the-letter",
+      "kind": "inferred",
+      "expected": [
+        {"rule_key": "CT-011", "passages": [
+          "read it aloud to her, line by careful line",
+          "he read the last line again"
+        ]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "s04-thirty-years",
+      "kind": "inferred",
+      "expected": [
+        {"rule_key": "WS-030", "passages": ["Thirty years the sea has been gone"]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "s05-the-camp",
+      "kind": "explicit",
+      "expected": [
+        {"rule_key": "WS-014", "passages": [
+          "They came over the Salt Road last spring with forty wagons of tin.",
+          "Whoever had camped here had not been gone long."
+        ]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "s06-the-coat",
+      "kind": "inferred",
+      "expected": [
+        {"rule_key": "CT-019", "passages": [
+          "Her father's latest letter was folded inside her coat",
+          "He was well, he wrote."
+        ]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "m01-the-crossing",
+      "kind": "multiple",
+      "expected": [
+        {"rule_key": "MC-012", "passages": [
+          "The horses picked their way across the salt flats without complaint",
+          "Maren rode the grey; Ansel the bay"
+        ]},
+        {"rule_key": "FB-008", "passages": ["drew the short knife he kept in his sleeve"]},
+        {"rule_key": "FB-002", "passages": [
+          "\"Tomas Vell,\" Ansel said.",
+          "Tomas Vell was the best ferryman on the coast, and the sea took him with the rest."
+        ]}
+      ],
+      "traps": []
+    },
+    {
+      "id": "m02-the-hollin-road",
+      "kind": "multiple",
+      "expected": [
+        {"rule_key": "WS-022", "passages": [
+          "Hollin lay a morning's walk south of the flats, down on the warm coast where the fishing boats came in."
+        ]},
+        {"rule_key": "CT-003", "passages": ["Maren drew her knife left-handed"]}
+      ],
+      "traps": [
+        {"rule_key": "MC-007", "passage": "At dusk the glass began to glow, and they walked by it through the night instead"}
+      ]
+    }
+  ]
+}

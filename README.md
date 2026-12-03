@@ -41,6 +41,20 @@ The frontend treats a report the way a copy editor treats a manuscript. The anal
 
 ---
 
+## Evaluation
+
+Does it actually catch continuity errors without flagging correct prose? [`evals/`](evals/) holds
+10 short drafts annotated with 11 planted contradictions and 13 "traps" (passages that touch a rule
+without breaking it), and a runner that pushes them through the real pipeline and scores the reports.
+
+Baseline with `gemini-2.5-flash-lite`: **59% recall, 31% precision, 95% of quotes verbatim**.
+Explicit contradictions are caught every time; ones that need inference (a character who can't read
+reading a letter aloud) mostly are not, and the model over-flags the traps. That is why every
+conflict is a margin note for a person to accept or dismiss, never an automatic edit. Details and
+every false positive: [evals/README.md](evals/README.md).
+
+---
+
 ## Tech Stack
 
 | Layer | Technology | Version |
@@ -186,8 +200,11 @@ accp/
 │   └── main.py                         # FastAPI app factory, CORS, /health
 │
 ├── frontend/                           # React SPA (see frontend/README.md)
+├── evals/                              # Annotated drafts, scorer, runner, results
 ├── tests/
 │   ├── api/v1/                         # Endpoint tests against a real Postgres
+│   ├── evals/                          # Eval annotations + scorer, no model calls
+│   ├── fixtures/passage_matching.json  # Quote-matching cases shared with the frontend
 │   └── services/                       # Service + task tests, external APIs mocked
 ├── docs/screenshots/
 ├── ACCP_Master_Design_Document.md      # API contracts, schemas, versioned changelog
