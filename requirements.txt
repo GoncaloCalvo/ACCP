@@ -1,7 +1,6 @@
 # Web Framework & Server (MDD Section 2.1 & 2.2)
 fastapi==0.111.0
 uvicorn[standard]==0.30.0
-gunicorn==22.0.0
 # pydantic/httpx floors are set by google-genai (>=2.11 / >=0.28), not chosen
 # independently. Pinned explicitly rather than inherited transitively — verified
 # against fastapi==0.111.0 on the full suite before the SDK was adopted.
