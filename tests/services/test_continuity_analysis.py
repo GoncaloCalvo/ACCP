@@ -461,6 +461,23 @@ async def test_run_analysis_full_mode_marks_report_complete(
     db.rollback.assert_not_called()
 
 
+async def test_run_analysis_success_after_retry_clears_error_message(
+    svc: ContinuityAnalysisService, mock_genai, mock_vec_svc
+):
+    """A transient failure writes error_message and sends the row back to PENDING;
+    when the retry succeeds, COMPLETE must not keep the stale error."""
+    report = _make_report()
+    report.error_message = "429 RESOURCE_EXHAUSTED (previous attempt)"
+    version = _make_version("Doc.")
+    db = _make_db(report, version, execute_side_effects=[_make_execute_result([])])
+    mock_vec_svc.query_similar_rules.return_value = []
+
+    await svc.run_analysis(report.id, uuid.uuid4(), version.id, 15, "FULL", db)
+
+    assert report.status == "COMPLETE"
+    assert report.error_message is None
+
+
 async def test_run_analysis_commits_running_before_calling_llm(
     svc: ContinuityAnalysisService, mock_genai, mock_vec_svc
 ):

@@ -218,6 +218,9 @@ class ContinuityAnalysisService:
             )
 
             report.status = "COMPLETE"
+            # A retried attempt left its transient error here; a COMPLETE
+            # report must not still say why an earlier attempt failed.
+            report.error_message = None
             report.report_payload = report_payload
             report.llm_model = settings.GEMINI_LLM_MODEL
             report.prompt_tokens = prompt_tokens
