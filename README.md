@@ -6,7 +6,9 @@
 
 A backend pipeline that detects continuity drift in versioned design documents using semantic vector search and LLM-powered conflict analysis, with a React app that hands the draft back marked up like a copy editor would. Built to demonstrate async pipeline architecture, vector retrieval, and LLM orchestration that does not trust the model's output: every reply is schema-constrained, validated, and checked against the draft it claims to quote.
 
-![A continuity report: the chapter laid out as a page, two passages underlined in red with numbered marks, and margin notes giving the broken rule, the explanation and a suggested fix](docs/screenshots/report-marks.png)
+![Demo: open a project, upload a chapter, wait for it to be processed, run the analysis, and scroll the marked-up report with its margin notes](docs/screenshots/demo.gif)
+
+<sub>Recorded against the live stack and Gemini. The ~20 s analysis wait is shortened.</sub>
 
 ---
 
@@ -27,6 +29,8 @@ A document author uploads a new draft. The pipeline ingests it, extracts text, g
 ## The App
 
 The frontend treats a report the way a copy editor treats a manuscript. The analysed chapter is shown as a page; every conflict is underlined **in place** with a numbered mark, and its note sits in the margin: the rule it breaks, why, and a suggested fix in blue pencil. Severity is drawn as the underline's *style* (double = critical, solid = high, dashed = medium, dotted = low), so it never relies on colour alone. A quote the model cites that can't be found word for word in the draft is listed separately as "Not found in this draft" rather than pinned to the wrong sentence. The matcher mirrors the backend's grounding check, so the two always agree.
+
+![A continuity report: the chapter laid out as a page, two passages underlined in red with numbered marks, and margin notes giving the broken rule, the explanation and a suggested fix](docs/screenshots/report-marks.png)
 
 | | |
 |---|---|
