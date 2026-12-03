@@ -1,8 +1,10 @@
 # Automated Content Continuity Pipeline (ACCP)
 
+[![CI](https://github.com/GoncaloCalvo/ACCP/actions/workflows/ci.yml/badge.svg)](https://github.com/GoncaloCalvo/ACCP/actions/workflows/ci.yml)
+
 > Async FastAPI pipeline that detects continuity drift in versioned documents using vector search + LLM analysis (Gemini, ChromaDB, Celery).
 
-A production-grade backend pipeline that detects continuity drift in versioned design documents using semantic vector search and LLM-powered conflict analysis, with a React app that hands the draft back marked up like a copy editor would. Built to demonstrate async pipeline architecture, vector retrieval, and LLM orchestration at scale.
+A backend pipeline that detects continuity drift in versioned design documents using semantic vector search and LLM-powered conflict analysis, with a React app that hands the draft back marked up like a copy editor would. Built to demonstrate async pipeline architecture, vector retrieval, and LLM orchestration that does not trust the model's output: every reply is schema-constrained, validated, and checked against the draft it claims to quote.
 
 ![A continuity report: the chapter laid out as a page, two passages underlined in red with numbered marks, and margin notes giving the broken rule, the explanation and a suggested fix](docs/screenshots/report-marks.png)
 
@@ -18,7 +20,7 @@ ACCP solves this by combining three capabilities:
 - **Semantic memory** via 3072-dimensional embeddings stored in ChromaDB, enabling similarity-based rule retrieval across the full rule corpus
 - **LLM-powered analysis** that compares new drafts against canonical project rules and returns structured JSON reports identifying conflicts, warnings, and suggestions — categorized by severity and conflict type
 
-A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and — on demand — runs the draft against the project's continuity rules through a Gemini chat model (configurable via `GEMINI_LLM_MODEL`; default `gemini-2.5-flash-lite`), returning a structured report with passage-level citations and suggested fixes.
+A document author uploads a new draft. The pipeline ingests it, extracts text, generates embeddings, and — on demand — runs the draft against the project's continuity rules through a Gemini chat model (configurable via `GEMINI_LLM_MODEL`; `.env.example` sets `gemini-2.5-flash-lite`), returning a structured report with passage-level citations and suggested fixes.
 
 ---
 
@@ -41,17 +43,17 @@ The frontend treats a report the way a copy editor treats a manuscript. The anal
 |---|---|---|
 | Runtime | Python | 3.12+ |
 | Web Framework | FastAPI | 0.111+ |
-| ASGI Server | Uvicorn + Gunicorn | 0.30 / 22.0 |
+| ASGI Server | Uvicorn | 0.30 |
 | Task Queue | Celery + Redis broker | 5.4 / Redis 7 |
 | Primary Database | PostgreSQL | 16+ |
 | ORM | SQLAlchemy (async) | 2.x |
 | DB Migrations | Alembic | 1.13+ |
 | Vector Database | ChromaDB | 0.5+ |
-| LLM + Embeddings | google-genai — configurable Gemini chat model (default `gemini-2.5-flash-lite`, schema-constrained JSON output) + `gemini-embedding-001` | 2.19.0 |
+| LLM + Embeddings | google-genai — configurable Gemini chat model (`gemini-2.5-flash-lite` in `.env.example`, schema-constrained JSON output) + `gemini-embedding-001` | 2.19.0 |
 | Text Extraction | pdfminer.six, python-docx | — |
 | Auth | python-jose (JWT) + passlib (bcrypt) | — |
 | Config | Pydantic BaseSettings | v2 |
-| Testing | pytest + pytest-asyncio + httpx | — |
+| Testing | pytest + pytest-asyncio + httpx, GitHub Actions CI | — |
 | Containerization | Docker + Docker Compose | — |
 | Frontend | React + TypeScript + Vite + Tailwind CSS | 19 / 6 / 8 / 3 |
 
@@ -138,62 +140,58 @@ Both user-facing flows use the same **async request–reply** pattern: `202 Acce
 
 ```
 accp/
-├── alembic/                            # Alembic migration environment
-│   └── versions/                       # Auto-generated migration scripts
+├── alembic/versions/                   # Migrations (generated with --autogenerate)
 │
 ├── app/
-│   ├── api/
-│   │   └── v1/
-│   │       ├── endpoints/
-│   │       │   ├── auth.py             # POST /auth/register, /auth/token
-│   │       │   ├── projects.py         # CRUD for projects and continuity rules
-│   │       │   ├── documents.py        # Upload, history, extracted text
-│   │       │   └── analysis.py         # Trigger analysis, fetch reports
-│   │       └── router.py               # Mounts all endpoint routers under /api/v1
+│   ├── api/v1/
+│   │   ├── endpoints/
+│   │   │   ├── auth.py                 # POST /auth/register, /auth/token
+│   │   │   ├── projects.py             # Projects + their document and report lists
+│   │   │   ├── rules.py                # Continuity-rule CRUD under /projects/{id}/rules
+│   │   │   ├── documents.py            # Upload, metadata, history, text, delete
+│   │   │   └── analysis.py             # Trigger analysis, poll reports
+│   │   └── router.py                   # Mounts every router under /api/v1
 │   │
 │   ├── core/
-│   │   ├── config.py                   # Pydantic BaseSettings — all env vars typed here
-│   │   ├── security.py                 # JWT creation and verification
-│   │   └── dependencies.py             # FastAPI Depends() — get_db, get_current_user
+│   │   ├── config.py                   # Pydantic Settings: every env var, typed
+│   │   ├── security.py                 # JWT + bcrypt
+│   │   └── dependencies.py             # get_current_user
 │   │
 │   ├── db/
-│   │   ├── base.py                     # SQLAlchemy declarative Base
-│   │   ├── session.py                  # Async engine + AsyncSession factory
+│   │   ├── base.py                     # Imports every model so Alembic sees them
+│   │   ├── session.py                  # Async engine + session factory
 │   │   └── models/
-│   │       ├── user.py
-│   │       ├── project.py
-│   │       ├── document.py
-│   │       ├── document_version.py
-│   │       ├── continuity_rule.py
-│   │       └── analysis_report.py
+│   │       ├── project.py              # User, Project
+│   │       ├── document.py             # Document
+│   │       ├── document_version.py     # DocumentVersion (ingestion state machine)
+│   │       └── continuity_rule.py      # ContinuityRule, AnalysisReport
 │   │
 │   ├── schemas/                        # Pydantic v2 request/response models
-│   │   ├── auth.py
-│   │   ├── project.py
-│   │   ├── document.py
-│   │   └── analysis.py
+│   │   ├── user.py · project.py · document.py · rule.py · analysis.py
+│   │   └── report_payload.py           # The LLM output schema: constrains generation
+│   │                                   #   AND validates the reply (defined once)
 │   │
 │   ├── services/
-│   │   ├── storage_service.py          # Local FS (dev) / S3-compatible (prod)
+│   │   ├── storage_service.py          # Local filesystem, version-scoped paths
 │   │   ├── text_extraction_service.py  # PDF · DOCX · Markdown → plaintext
 │   │   ├── vectorization_service.py    # Gemini embeddings → ChromaDB
-│   │   ├── document_ingestion_service.py
-│   │   └── continuity_analysis_service.py  # Gemini LLM orchestration
+│   │   ├── document_ingestion_service.py   # Upload validation + tenant gates
+│   │   └── continuity_analysis_service.py  # Retrieval, Gemini call, grounding check
 │   │
-│   ├── tasks/
-│   │   └── celery_app.py               # Celery app + task definitions
-│   │
-│   └── main.py                         # FastAPI app factory
+│   ├── tasks/celery_app.py             # Celery app + both pipeline tasks
+│   └── main.py                         # FastAPI app factory, CORS, /health
 │
+├── frontend/                           # React SPA (see frontend/README.md)
 ├── tests/
-├── .env                                # Local secrets — never committed
-├── .env.example                        # Committed template with all required keys
-├── .gitignore
-├── alembic.ini
+│   ├── api/v1/                         # Endpoint tests against a real Postgres
+│   └── services/                       # Service + task tests, external APIs mocked
+├── docs/screenshots/
+├── ACCP_Master_Design_Document.md      # API contracts, schemas, versioned changelog
+├── ACCP_Frontend_Design_Document.md
+├── .github/workflows/ci.yml
 ├── docker-compose.yml
 ├── Dockerfile
-├── requirements.txt
-└── CLAUDE.md                           # AI agent session state
+└── requirements.txt
 ```
 
 ---
@@ -203,23 +201,18 @@ accp/
 ### Prerequisites
 
 ```bash
-python --version        # 3.12+
 docker --version        # 20+
 docker compose version  # v2 (not legacy docker-compose)
 ```
 
-### 1. Clone and create virtual environment
+Everything runs in containers. A local Python or Node install is only needed to run the
+tests or the dev server outside Docker.
+
+### 1. Clone
 
 ```bash
-git clone <repo-url> accp
+git clone https://github.com/GoncaloCalvo/ACCP.git accp
 cd accp
-
-python -m venv .venv
-
-# Linux / macOS
-source .venv/bin/activate
-# Windows
-.venv\Scripts\activate
 ```
 
 ### 2. Configure environment
@@ -328,11 +321,24 @@ All endpoints are versioned under `/api/v1`. Full interactive documentation is s
 
 ## Running Tests
 
+CI runs the backend suite against a real Postgres, plus lint, type-check and a production
+build of the frontend, on every push ([workflow](.github/workflows/ci.yml)). No test calls
+Gemini, Redis or ChromaDB: those are mocked at their import sites.
+
+Locally, the endpoint tests need a Postgres database named `accp_test`. Create it once, then
+run the suite inside the `api` container. Override `DATABASE_URL`, because the container's own
+value points at the dev database:
+
 ```bash
-pytest tests/ -v
+docker compose exec postgres psql -U accp -d accp_db -c "CREATE DATABASE accp_test;"
+docker compose exec -e DATABASE_URL=postgresql+asyncpg://accp:password@postgres:5432/accp_test api pytest
 ```
 
-Async tests use `pytest-asyncio`. Integration tests require the Docker infrastructure to be running.
+Frontend checks:
+
+```bash
+cd frontend && npm run lint && npx tsc -b --noEmit && npm run build
+```
 
 ---
 
@@ -343,13 +349,14 @@ Async tests use `pytest-asyncio`. Integration tests require the Docker infrastru
 | `APP_SECRET_KEY` | HMAC secret for JWT signing | *(required)* |
 | `APP_ENVIRONMENT` | `development` or `production` | `development` |
 | `DATABASE_URL` | asyncpg connection string | *(required)* |
-| `REDIS_URL` | Celery broker URL | `redis://localhost:6379/0` |
+| `REDIS_URL` | Celery broker URL | *(required)* |
 | `CHROMA_HOST` | ChromaDB host | `localhost` |
 | `CHROMA_PORT` | ChromaDB HTTP port | `8001` |
 | `UPLOAD_BASE_DIR` | Root directory for raw file storage | `./uploads` |
 | `GOOGLE_API_KEY` | Gemini API key — covers both LLM and embeddings | *(required)* |
-| `GEMINI_LLM_MODEL` | Gemini chat model for analysis | `gemini-2.5-flash-lite` |
+| `GEMINI_LLM_MODEL` | Gemini chat model for analysis. Use one your key has quota for; `.env.example` sets `gemini-2.5-flash-lite` | `gemini-2.0-flash` |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | Token lifetime in minutes | `60` |
+| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:3000,http://localhost:5173,http://localhost:8000` |
 
 ---
 
