@@ -341,7 +341,7 @@ docker compose exec -e DATABASE_URL=postgresql+asyncpg://accp:password@postgres:
 Frontend checks:
 
 ```bash
-cd frontend && npm run lint && npx tsc -b --noEmit && npm run build
+cd frontend && npm run lint && npx tsc -b --noEmit && npm test && npm run build
 ```
 
 ---

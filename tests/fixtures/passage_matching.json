@@ -1,0 +1,98 @@
+{
+  "_comment": "Shared contract for quote grounding. The backend (_passage_in_text, which sets passage_verified) and the frontend (locatePassages, which places marks on the report page) must give the same answer for every case, or a conflict is 'verified' but cannot be placed, or placed but 'unverified'. Run by tests/services/test_passage_matching_contract.py and frontend/src/utils/locatePassages.test.ts. 'span' is the exact substring of 'text' the report page should mark.",
+  "cases": [
+    {
+      "name": "exact quote",
+      "text": "Maren drew the knife with her left hand and cut the cord.",
+      "passage": "drew the knife with her left hand",
+      "found": true,
+      "span": "drew the knife with her left hand"
+    },
+    {
+      "name": "case differs",
+      "text": "The Salt Road has been impassable.",
+      "passage": "the salt road HAS BEEN impassable",
+      "found": true,
+      "span": "The Salt Road has been impassable"
+    },
+    {
+      "name": "curly quotes in the draft, straight in the quote",
+      "text": "“Leave it,” she said. “We have what they’re owed.”",
+      "passage": "\"We have what they're owed.\"",
+      "found": true,
+      "span": "We have what they’re owed."
+    },
+    {
+      "name": "em dash in the draft, hyphen in the quote",
+      "text": "The road—older than either of them—ran white.",
+      "passage": "road-older than either of them-ran",
+      "found": true,
+      "span": "road—older than either of them—ran"
+    },
+    {
+      "name": "line break inside the quoted passage",
+      "text": "By noon the lantern-glass\nwas humming again,  bright enough to read by.",
+      "passage": "lantern-glass was humming again, bright",
+      "found": true,
+      "span": "lantern-glass\nwas humming again,  bright"
+    },
+    {
+      "name": "unicode ellipsis marks an elision; fragments in order",
+      "text": "Ansel knelt to gather what he could, lips moving, though whether in prayer or in naming the drowned she couldn't tell.",
+      "passage": "Ansel knelt to gather…naming the drowned",
+      "found": true,
+      "span": "Ansel knelt to gather what he could, lips moving, though whether in prayer or in naming the drowned"
+    },
+    {
+      "name": "elided fragments out of order",
+      "text": "Ansel knelt to gather what he could, lips moving.",
+      "passage": "lips moving ... Ansel knelt",
+      "found": false
+    },
+    {
+      "name": "paraphrase is not a quote",
+      "text": "Maren drew the knife with her left hand and cut the cord.",
+      "passage": "Maren cut the cord using her left hand",
+      "found": false
+    },
+    {
+      "name": "single word missing",
+      "text": "The panes were dull as river stones.",
+      "passage": "The panes were as dull as river stones.",
+      "found": false
+    },
+    {
+      "name": "empty quote",
+      "text": "Anything at all.",
+      "passage": "",
+      "found": false
+    },
+    {
+      "name": "quote that is only an ellipsis",
+      "text": "Anything at all.",
+      "passage": "...",
+      "found": false
+    },
+    {
+      "name": "NFKC folds a ligature",
+      "text": "The ﬁfteenth song no one would teach her.",
+      "passage": "the fifteenth song",
+      "found": true,
+      "span": "The ﬁfteenth song"
+    },
+    {
+      "name": "full case folding: sharp s",
+      "text": "Sie gingen die große Straße entlang.",
+      "passage": "DIE GROSSE STRASSE",
+      "found": true,
+      "span": "die große Straße"
+    },
+    {
+      "name": "full case folding: Greek final sigma",
+      "text": "Ο δρόμος του Αλατιού.",
+      "passage": "ΔΡΌΜΟΣ",
+      "found": true,
+      "span": "δρόμος"
+    }
+  ]
+}

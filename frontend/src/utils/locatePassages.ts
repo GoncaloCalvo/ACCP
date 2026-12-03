@@ -4,7 +4,7 @@
  *
  * Matching mirrors the backend grounding check (`_passage_in_text` in
  * app/services/continuity_analysis_service.py): NFKC, curly quotes and dashes
- * folded to ASCII, whitespace collapsed, case-insensitive, and "..." in a quote
+ * folded to ASCII, whitespace collapsed, case-folded, and "..." in a quote
  * treated as an elision whose fragments must appear in order. It is
  * deliberately not fuzzy: a quote that only matches loosely is shown as
  * "not found" rather than pinned to the wrong sentence.
@@ -15,6 +15,13 @@ const TYPOGRAPHY: Record<string, string> = {
   '“': '"', '”': '"', '„': '"', '‟': '"',
   '–': '-', '—': '-', '−': '-',
 };
+/**
+ * JS has no casefold(). After NFKC + toLowerCase, these are the folds where
+ * Python's str.casefold() still differs for real-world text: without them a
+ * German or Greek quote is "verified" by the backend but cannot be placed.
+ * Pinned by the shared fixture tests/fixtures/passage_matching.json.
+ */
+const CASEFOLD: Record<string, string> = { 'ß': 'ss', 'ς': 'σ' };
 const QUOTE_EDGES = /^[\s"']+|[\s"']+$/g;
 const ELLIPSIS = /\.{3,}/;
 
@@ -34,7 +41,10 @@ function normalize(source: string): Normalized {
       .split('')
       .map((c) => TYPOGRAPHY[c] ?? c)
       .join('')
-      .toLowerCase();
+      .toLowerCase()
+      .split('')
+      .map((c) => CASEFOLD[c] ?? c)
+      .join('');
     for (const out of folded) {
       if (/\s/.test(out)) {
         if (text.endsWith(' ')) continue;

@@ -29,6 +29,7 @@ npm run dev -- --port 3000   # Vite dev server with HMR → http://localhost:300
 npm run build      # production build to dist/
 npm run preview    # preview the production build
 npx tsc -b --noEmit  # type-check only
+npm test           # Vitest (includes the quote-matching contract shared with the backend)
 ```
 
 ## Configuration
